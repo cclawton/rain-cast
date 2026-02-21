@@ -1,0 +1,337 @@
+package com.rainapp.ui.screens.radar
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.rainapp.domain.model.RadarRange
+import com.rainapp.ui.components.IntensityScaleLegend
+import kotlinx.coroutines.delay
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RadarScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: RadarViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Radar Map") },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.refresh() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when {
+                uiState.isLoading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+                uiState.error != null -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(uiState.error!!)
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(onClick = { viewModel.refresh() }) {
+                                Text("Retry")
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    RadarContent(
+                        uiState = uiState,
+                        onPlayPause = { viewModel.togglePlayback() },
+                        onRangeChange = { viewModel.setRange(it) },
+                        onFrameChange = { viewModel.setFrame(it) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarContent(
+    uiState: RadarUiState,
+    onPlayPause: () -> Unit,
+    onRangeChange: (RadarRange) -> Unit,
+    onFrameChange: (Int) -> Unit
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Radar info bar
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = uiState.radarStation?.name ?: "Unknown",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = uiState.currentFrameTime ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Range selector
+                Row {
+                    RadarRange.entries.reversed().forEach { range ->
+                        FilterChip(
+                            selected = uiState.selectedRange == range,
+                            onClick = { onRangeChange(range) },
+                            label = { Text(range.description) },
+                            modifier = Modifier.padding(horizontal = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Radar image
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(0.5f, 4f)
+                        offset = Offset(
+                            x = offset.x + pan.x,
+                            y = offset.y + pan.y
+                        )
+                    }
+                }
+        ) {
+            RadarImageCanvas(
+                backgroundBitmap = uiState.backgroundBitmap,
+                radarBitmap = uiState.currentFrameBitmap,
+                locationsBitmap = uiState.locationsBitmap,
+                userLocation = uiState.userLocationOnRadar,
+                scale = scale,
+                offset = offset,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // User location indicator legend
+            if (uiState.userLocationOnRadar != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(Color.Red, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Your location",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
+
+        // Playback controls
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            tonalElevation = 2.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp)
+            ) {
+                // Frame slider
+                if (uiState.frameCount > 1) {
+                    Slider(
+                        value = uiState.currentFrameIndex.toFloat(),
+                        onValueChange = { onFrameChange(it.toInt()) },
+                        valueRange = 0f..(uiState.frameCount - 1).toFloat(),
+                        steps = uiState.frameCount - 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Frame counter
+                    Text(
+                        text = "Frame ${uiState.currentFrameIndex + 1}/${uiState.frameCount}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Play/Pause button
+                    FilledIconButton(onClick = onPlayPause) {
+                        Icon(
+                            imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (uiState.isPlaying) "Pause" else "Play"
+                        )
+                    }
+
+                    // Animation speed indicator
+                    Text(
+                        text = "${uiState.animationSpeedMs}ms",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Intensity legend
+                IntensityScaleLegend(modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+
+    // Animation loop
+    LaunchedEffect(uiState.isPlaying, uiState.frameCount, uiState.animationSpeedMs) {
+        if (uiState.isPlaying && uiState.frameCount > 1) {
+            while (true) {
+                delay(uiState.animationSpeedMs.toLong())
+                val nextFrame = (uiState.currentFrameIndex + 1) % uiState.frameCount
+                onFrameChange(nextFrame)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarImageCanvas(
+    backgroundBitmap: Bitmap?,
+    radarBitmap: Bitmap?,
+    locationsBitmap: Bitmap?,
+    userLocation: Offset?,
+    scale: Float,
+    offset: Offset,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val canvasWidth = size.width
+        val canvasHeight = size.height
+        val imageSize = minOf(canvasWidth, canvasHeight)
+
+        val centerX = canvasWidth / 2 + offset.x
+        val centerY = canvasHeight / 2 + offset.y
+        val scaledSize = imageSize * scale
+
+        val destOffset = IntOffset(
+            (centerX - scaledSize / 2).toInt(),
+            (centerY - scaledSize / 2).toInt()
+        )
+        val destSize = IntSize(scaledSize.toInt(), scaledSize.toInt())
+
+        drawIntoCanvas { canvas ->
+            // Draw background
+            backgroundBitmap?.let { bitmap ->
+                canvas.drawImageRect(
+                    image = bitmap.asImageBitmap(),
+                    dstOffset = destOffset,
+                    dstSize = destSize
+                )
+            }
+
+            // Draw radar data
+            radarBitmap?.let { bitmap ->
+                canvas.drawImageRect(
+                    image = bitmap.asImageBitmap(),
+                    dstOffset = destOffset,
+                    dstSize = destSize
+                )
+            }
+
+            // Draw locations overlay
+            locationsBitmap?.let { bitmap ->
+                canvas.drawImageRect(
+                    image = bitmap.asImageBitmap(),
+                    dstOffset = destOffset,
+                    dstSize = destSize
+                )
+            }
+        }
+
+        // Draw user location marker
+        userLocation?.let { loc ->
+            val markerX = destOffset.x + (loc.x * destSize.width)
+            val markerY = destOffset.y + (loc.y * destSize.height)
+
+            // Outer ring
+            drawCircle(
+                color = Color.Red,
+                radius = 12.dp.toPx(),
+                center = Offset(markerX, markerY),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
+            )
+            // Inner dot
+            drawCircle(
+                color = Color.Red,
+                radius = 4.dp.toPx(),
+                center = Offset(markerX, markerY)
+            )
+        }
+    }
+}

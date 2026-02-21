@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rain Radar AU</string>
+    <string name="app_description">Australian rain prediction using Bureau of Meteorology radar data</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_radar">Radar</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home Screen -->
+    <string name="rain_prediction">Rain Prediction</string>
+    <string name="next_30_minutes">Next 30 Minutes</string>
+    <string name="next_60_minutes">Next 60 Minutes</string>
+    <string name="no_rain_expected">No rain expected</string>
+    <string name="rain_expected_in">Rain expected in %1$d minutes</string>
+    <string name="currently_raining">Currently raining</string>
+    <string name="rain_intensity">Rain Intensity</string>
+    <string name="time_minutes">Time (minutes)</string>
+    <string name="intensity_scale">Intensity (0-15)</string>
+
+    <!-- Radar Screen -->
+    <string name="radar_map">Radar Map</string>
+    <string name="play_animation">Play animation</string>
+    <string name="pause_animation">Pause animation</string>
+    <string name="radar_range_128km">128 km</string>
+    <string name="radar_range_256km">256 km</string>
+    <string name="radar_range_512km">512 km</string>
+    <string name="last_updated">Last updated: %1$s</string>
+
+    <!-- Settings -->
+    <string name="notifications">Notifications</string>
+    <string name="enable_rain_alerts">Enable rain alerts</string>
+    <string name="alert_lead_time">Alert lead time</string>
+    <string name="minutes_before">%1$d minutes before</string>
+    <string name="location">Location</string>
+    <string name="use_current_location">Use current location</string>
+    <string name="nearest_radar">Nearest radar: %1$s</string>
+    <string name="update_frequency">Update frequency</string>
+    <string name="every_n_minutes">Every %1$d minutes</string>
+    <string name="about">About</string>
+    <string name="data_source">Data sourced from Australian Bureau of Meteorology</string>
+    <string name="version">Version %1$s</string>
+
+    <!-- Permissions -->
+    <string name="location_permission_title">Location Permission Required</string>
+    <string name="location_permission_message">This app needs your location to find the nearest weather radar and predict rain at your position.</string>
+    <string name="notification_permission_title">Notification Permission</string>
+    <string name="notification_permission_message">Enable notifications to receive rain alerts before it starts raining.</string>
+    <string name="grant_permission">Grant Permission</string>
+    <string name="deny">Deny</string>
+
+    <!-- Notifications -->
+    <string name="rain_alert_channel">Rain Alerts</string>
+    <string name="rain_alert_channel_description">Notifications about incoming rain</string>
+    <string name="rain_alert_title">Rain Alert</string>
+    <string name="rain_alert_message">Rain expected in approximately %1$d minutes</string>
+
+    <!-- Errors -->
+    <string name="error_loading_radar">Unable to load radar data</string>
+    <string name="error_location">Unable to determine location</string>
+    <string name="error_no_radar_coverage">No radar coverage in your area</string>
+    <string name="retry">Retry</string>
+
+    <!-- Widget -->
+    <string name="widget_name">Rain Prediction</string>
+    <string name="widget_description">Shows upcoming rain prediction for your location</string>
+</resources>
