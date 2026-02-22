@@ -162,6 +162,7 @@ private fun RadarContent(
 
             RadarImageCanvas(
                 backgroundBitmap = uiState.backgroundImage,
+                topographyBitmap = uiState.topographyOverlay,
                 radarBitmap = uiState.currentFrame,
                 locationsBitmap = uiState.locationsOverlay,
                 userLocation = userOffset,
@@ -270,6 +271,7 @@ private fun RadarContent(
 @Composable
 private fun RadarImageCanvas(
     backgroundBitmap: Bitmap?,
+    topographyBitmap: Bitmap?,
     radarBitmap: Bitmap?,
     locationsBitmap: Bitmap?,
     userLocation: Offset?,
@@ -298,6 +300,16 @@ private fun RadarImageCanvas(
         drawIntoCanvas { canvas ->
             // Draw background map
             backgroundBitmap?.let { bitmap ->
+                canvas.drawImageRect(
+                    image = bitmap.asImageBitmap(),
+                    dstOffset = destOffset,
+                    dstSize = destSize,
+                    paint = paint
+                )
+            }
+
+            // Draw topography layer
+            topographyBitmap?.let { bitmap ->
                 canvas.drawImageRect(
                     image = bitmap.asImageBitmap(),
                     dstOffset = destOffset,

@@ -20,13 +20,6 @@ import kotlin.math.*
 @Singleton
 class RainPredictionEngine @Inject constructor() {
 
-    companion object {
-        // Prediction parameters
-        private const val PREDICTION_MINUTES = 60
-        private const val PREDICTION_INTERVAL = 5  // Minutes between predictions
-        private const val ANALYSIS_RADIUS_PIXELS = 5  // Pixels to sample around location
-    }
-
     /**
      * Generate a rain forecast for a specific location.
      */
@@ -66,16 +59,34 @@ class RainPredictionEngine @Inject constructor() {
     }
 
     /**
-     * Convert a geographic location to pixel coordinates on the radar image.
-     * RainViewer tiles are centered on the user's coordinates, so user is at center.
+     * Convert a geographic location to pixel coordinates on the 512x512 BOM radar image.
+     * The station is at center (256,256). User offset is calculated from distance and bearing.
      */
-    private fun locationToPixel(
-        @Suppress("UNUSED_PARAMETER") location: LocationPoint,
-        @Suppress("UNUSED_PARAMETER") station: RadarStation,
-        @Suppress("UNUSED_PARAMETER") range: RadarRange
+    internal fun locationToPixel(
+        location: LocationPoint,
+        station: RadarStation,
+        range: RadarRange
     ): Pair<Int, Int> {
-        // RainViewer tiles are 512x512 and centered on the user's location
-        return Pair(256, 256)
+        val distKm = haversineDistance(
+            station.latitude, station.longitude,
+            location.latitude, location.longitude
+        )
+        val bearing = calculateBearing(
+            station.latitude, station.longitude,
+            location.latitude, location.longitude
+        )
+
+        // 256 pixels = range km (half the 512px image covers the range)
+        val pixelsPerKm = 256.0 / range.kilometers
+        val pixelDist = distKm * pixelsPerKm
+
+        val bearingRad = Math.toRadians(bearing)
+        val dx = sin(bearingRad) * pixelDist
+        val dy = -cos(bearingRad) * pixelDist  // y-axis inverted in image coords
+
+        val px = (256 + dx).toInt().coerceIn(0, 511)
+        val py = (256 + dy).toInt().coerceIn(0, 511)
+        return Pair(px, py)
     }
 
     /**
@@ -330,11 +341,8 @@ class RainPredictionEngine @Inject constructor() {
     }
 
     /**
-     * Convert a pixel color to intensity scale (0-15) using RainViewer color scheme 2.
-     *
-     * RainViewer scheme 2 progression: Green → Yellow → Orange → Red → Dark red
-     * dBZ 10-20: greens, dBZ 20-35: yellow-greens/yellows,
-     * dBZ 35-45: oranges, dBZ 45-55+: reds/dark reds
+     * Convert a pixel color to intensity scale (0-15) using BOM's indexed radar palette.
+     * BOM PNGs use exactly 17 indexed colors. We match by closest RGB distance.
      */
     private fun getIntensityFromColor(color: Int): Int {
         val alpha = Color.alpha(color)
@@ -344,43 +352,61 @@ class RainPredictionEngine @Inject constructor() {
         val g = Color.green(color)
         val b = Color.blue(color)
 
-        // Very dark or very bright with low saturation = no rain
+        // Grey/black (range rings, station dot) — ignore
         val maxC = maxOf(r, g, b)
         val minC = minOf(r, g, b)
-        if (maxC < 30) return 0
+        if (maxC < 40) return 0  // Near-black
+        if (maxC - minC < 20 && maxC < 200 && minC > 50) return 0  // Mid-grey
 
-        // Gray (low saturation) = very light rain (dBZ ~10)
-        if (maxC - minC < 30 && maxC > 150) return 1
+        return findClosestPaletteEntry(r, g, b)
+    }
 
-        // Use HSV for robust color classification
-        val hsv = FloatArray(3)
-        Color.RGBToHSV(r, g, b, hsv)
-        val hue = hsv[0]
-        val sat = hsv[1]
-        val value = hsv[2]
-
-        if (sat < 0.15f) return if (value > 0.6f) 1 else 0
-
-        return when {
-            // Green range (dBZ 10-25): intensity 1-5
-            hue in 80f..160f -> {
-                val progress = (sat * value).coerceIn(0f, 1f)
-                (1 + progress * 4).toInt().coerceIn(1, 5)
+    private fun findClosestPaletteEntry(r: Int, g: Int, b: Int): Int {
+        var bestIntensity = 0
+        var bestDist = Int.MAX_VALUE
+        for ((packed, intensity) in BOM_PALETTE) {
+            val pr = (packed shr 16) and 0xFF
+            val pg = (packed shr 8) and 0xFF
+            val pb = packed and 0xFF
+            val dr = r - pr
+            val dg = g - pg
+            val db = b - pb
+            val dist = dr * dr + dg * dg + db * db
+            if (dist < bestDist) {
+                bestDist = dist
+                bestIntensity = intensity
             }
-            // Yellow-green (dBZ 25-30): intensity 5-6
-            hue in 50f..80f -> if (value > 0.8f) 6 else 5
-            // Yellow (dBZ 30-36): intensity 7-8
-            hue in 35f..50f -> if (value > 0.9f) 8 else 7
-            // Orange (dBZ 36-45): intensity 8-10
-            hue in 15f..35f -> (8 + ((35 - hue) / 10).toInt()).coerceIn(8, 10)
-            // Red (dBZ 45-55): intensity 11-13
-            hue < 15f || hue >= 350f -> if (value > 0.6f) 11 else 13
-            // Purple/magenta (dBZ 55+): intensity 14-15
-            hue in 270f..350f -> if (hue > 310) 14 else 15
-            // Blue (extreme dBZ): intensity 15
-            hue in 200f..270f -> 15
-            else -> 0
         }
+        // If the best match is too far, it's likely a non-rain pixel
+        return if (bestDist > 6000) 0 else bestIntensity
+    }
+
+    companion object {
+        // Prediction parameters
+        private const val PREDICTION_MINUTES = 60
+        private const val PREDICTION_INTERVAL = 5  // Minutes between predictions
+        private const val ANALYSIS_RADIUS_PIXELS = 5  // Pixels to sample around location
+
+        /**
+         * BOM radar palette: packed RGB -> intensity (0-15).
+         * Extracted from actual BOM indexed PNG radar images.
+         */
+        private val BOM_PALETTE: List<Pair<Int, Int>> = listOf(
+            (245 shl 16) or (245 shl 8) or 255 to 1,   // #f5f5ff lightest rain
+            (180 shl 16) or (180 shl 8) or 255 to 2,   // #b4b4ff
+            (120 shl 16) or (120 shl 8) or 255 to 3,   // #7878ff
+            (20 shl 16) or (20 shl 8) or 255 to 4,     // #1414ff
+            (0 shl 16) or (216 shl 8) or 195 to 5,     // #00d8c3
+            (0 shl 16) or (150 shl 8) or 144 to 6,     // #009690
+            (0 shl 16) or (102 shl 8) or 102 to 7,     // #006666
+            (255 shl 16) or (255 shl 8) or 0 to 8,     // #ffff00
+            (255 shl 16) or (200 shl 8) or 0 to 9,     // #ffc800
+            (255 shl 16) or (150 shl 8) or 0 to 10,    // #ff9600
+            (255 shl 16) or (100 shl 8) or 0 to 11,    // #ff6400
+            (255 shl 16) or (0 shl 8) or 0 to 12,      // #ff0000
+            (200 shl 16) or (0 shl 8) or 0 to 13,      // #c80000
+            (255 shl 16) or (255 shl 8) or 255 to 15,  // #ffffff extreme
+        )
     }
 
     /**

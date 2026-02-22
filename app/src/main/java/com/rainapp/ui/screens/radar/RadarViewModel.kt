@@ -112,7 +112,7 @@ class RadarViewModel @Inject constructor(
 
             _uiState.update { it.copy(stationName = station.name) }
 
-            // Fetch radar data using user's coordinates for RainViewer tiles
+            // Fetch radar data from BOM
             radarRepository.fetchRadarSequence(
                 station, _uiState.value.selectedRange,
                 latitude = location.latitude, longitude = location.longitude
@@ -126,8 +126,10 @@ class RadarViewModel @Inject constructor(
                             radarSequence = progress.sequence
                             val frames = progress.sequence.frames
 
-                            // RainViewer tiles are centered on the user's coordinates
-                            val userPixel = Pair(256, 256)
+                            // BOM images are centered on the station; compute user offset
+                            val userPixel = predictionEngine.locationToPixel(
+                                location, station, _uiState.value.selectedRange
+                            )
 
                             // Compute rain direction from frame analysis
                             val forecast = predictionEngine.generateForecast(
@@ -151,6 +153,7 @@ class RadarViewModel @Inject constructor(
                                     currentTimestamp = timestamp,
                                     backgroundImage = progress.sequence.backgroundImage,
                                     locationsOverlay = progress.sequence.locationsOverlay,
+                                    topographyOverlay = progress.sequence.topographyOverlay,
                                     userPixelPosition = userPixel,
                                     rainDirectionDegrees = rainDirection
                                 )
@@ -182,6 +185,7 @@ data class RadarUiState(
     val currentTimestamp: String? = null,
     val backgroundImage: Bitmap? = null,
     val locationsOverlay: Bitmap? = null,
+    val topographyOverlay: Bitmap? = null,
     val userPixelPosition: Pair<Int, Int>? = null,
     val rainDirectionDegrees: Double? = null,
     val isAnimating: Boolean = false,
