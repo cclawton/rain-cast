@@ -113,4 +113,22 @@ class RadarScreenTest {
             "Expected 270.0 but got ${state.rainDirectionDegrees}"
         }
     }
+
+    @Test
+    fun radarUiState_topographyOverlay_isNull_byDefault() {
+        val state = RadarUiState()
+        assert(state.topographyOverlay == null) { "Expected null topography by default" }
+    }
+
+    @Test
+    fun radarUiState_isSyncing_isFalse_byDefault() {
+        val state = RadarUiState()
+        assert(!state.isSyncing) { "Expected isSyncing=false by default" }
+    }
+
+    @Test
+    fun radarUiState_isSyncing_canBeSet() {
+        val state = RadarUiState(isSyncing = true)
+        assert(state.isSyncing) { "Expected isSyncing=true when set" }
+    }
 }

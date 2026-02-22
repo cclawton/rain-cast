@@ -112,7 +112,10 @@ class RadarViewModel @Inject constructor(
 
             _uiState.update { it.copy(stationName = station.name) }
 
-            // Fetch radar data from BOM
+            // Persist for pre-emptive background downloads
+            userPreferences.setLastStationId(station.id)
+
+            // Fetch radar data — cache-first, then network
             radarRepository.fetchRadarSequence(
                 station, _uiState.value.selectedRange,
                 latitude = location.latitude, longitude = location.longitude
@@ -124,6 +127,7 @@ class RadarViewModel @Inject constructor(
                         }
                         is RadarFetchProgress.Success -> {
                             radarSequence = progress.sequence
+                            val isSyncing = progress.isSyncing
                             val frames = progress.sequence.frames
 
                             // BOM images are centered on the station; compute user offset
@@ -155,7 +159,8 @@ class RadarViewModel @Inject constructor(
                                     locationsOverlay = progress.sequence.locationsOverlay,
                                     topographyOverlay = progress.sequence.topographyOverlay,
                                     userPixelPosition = userPixel,
-                                    rainDirectionDegrees = rainDirection
+                                    rainDirectionDegrees = rainDirection,
+                                    isSyncing = isSyncing
                                 )
                             }
                         }
@@ -189,5 +194,6 @@ data class RadarUiState(
     val userPixelPosition: Pair<Int, Int>? = null,
     val rainDirectionDegrees: Double? = null,
     val isAnimating: Boolean = false,
-    val animationSpeedMs: Int = 200
+    val animationSpeedMs: Int = 200,
+    val isSyncing: Boolean = false
 )

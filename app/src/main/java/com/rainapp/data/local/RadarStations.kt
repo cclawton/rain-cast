@@ -137,6 +137,11 @@ object RadarStations {
     fun getAll(): List<RadarStation> = stations
 
     /**
+     * Find a station by its BOM ID.
+     */
+    fun findById(id: Int): RadarStation? = stations.firstOrNull { it.id == id }
+
+    /**
      * Calculate the distance between two points using the Haversine formula.
      *
      * @return Distance in kilometers

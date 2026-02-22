@@ -65,6 +65,9 @@ class HomeViewModel @Inject constructor(
                 )
             }
 
+            // Persist for pre-emptive background downloads
+            userPreferences.setLastStationId(station.id)
+
             // Fetch radar data centered on user's location
             val range = RadarRange.KM_128
             radarRepository.fetchRadarSequence(

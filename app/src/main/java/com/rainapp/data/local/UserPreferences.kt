@@ -34,6 +34,7 @@ class UserPreferences @Inject constructor(
         val SHOW_LOCATIONS_ON_RADAR = booleanPreferencesKey("show_locations_on_radar")
         val SHOW_TOPOGRAPHY_ON_RADAR = booleanPreferencesKey("show_topography_on_radar")
         val ANIMATION_SPEED_MS = intPreferencesKey("animation_speed_ms")
+        val LAST_STATION_ID = intPreferencesKey("last_station_id")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -51,7 +52,8 @@ class UserPreferences @Inject constructor(
             showBackgroundOnRadar = prefs[Keys.SHOW_BACKGROUND_ON_RADAR] ?: true,
             showLocationsOnRadar = prefs[Keys.SHOW_LOCATIONS_ON_RADAR] ?: true,
             showTopographyOnRadar = prefs[Keys.SHOW_TOPOGRAPHY_ON_RADAR] ?: false,
-            animationSpeedMs = prefs[Keys.ANIMATION_SPEED_MS] ?: 200
+            animationSpeedMs = prefs[Keys.ANIMATION_SPEED_MS] ?: 200,
+            lastStationId = prefs[Keys.LAST_STATION_ID]
         )
     }
 
@@ -126,6 +128,12 @@ class UserPreferences @Inject constructor(
             prefs[Keys.ANIMATION_SPEED_MS] = speedMs
         }
     }
+
+    suspend fun setLastStationId(stationId: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LAST_STATION_ID] = stationId
+        }
+    }
 }
 
 data class AppSettings(
@@ -142,5 +150,6 @@ data class AppSettings(
     val showBackgroundOnRadar: Boolean = true,
     val showLocationsOnRadar: Boolean = true,
     val showTopographyOnRadar: Boolean = false,
-    val animationSpeedMs: Int = 200
+    val animationSpeedMs: Int = 200,
+    val lastStationId: Int? = null
 )

@@ -2,6 +2,7 @@ package com.rainapp.data.repository
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.rainapp.data.local.RadarStations
 import com.rainapp.data.remote.BomRadarApi
 import com.rainapp.data.remote.RadarFrameResponse
@@ -18,7 +19,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Repository for radar data with caching support.
+ * Repository for radar data with cache-first loading.
+ *
+ * The background [RadarSyncWorker] keeps the cache warm. This repository
+ * reads from the local cache first and falls back to network when needed.
  */
 @Singleton
 class RadarRepository @Inject constructor(
@@ -29,16 +33,10 @@ class RadarRepository @Inject constructor(
         File(context.cacheDir, "radar").also { it.mkdirs() }
     }
 
-    /**
-     * Get the nearest radar station to a location.
-     */
     fun getNearestStation(latitude: Double, longitude: Double): RadarStation {
         return RadarStations.findNearest(latitude, longitude)
     }
 
-    /**
-     * Get all stations within range of a location.
-     */
     fun getStationsInRange(
         latitude: Double,
         longitude: Double,
@@ -47,9 +45,6 @@ class RadarRepository @Inject constructor(
         return RadarStations.findWithinRadius(latitude, longitude, radiusKm)
     }
 
-    /**
-     * Get distance to a radar station.
-     */
     fun getDistanceToStation(
         latitude: Double,
         longitude: Double,
@@ -59,8 +54,9 @@ class RadarRepository @Inject constructor(
     }
 
     /**
-     * Fetch a complete radar sequence for a location.
-     * Emits progress updates as a Flow.
+     * Fetch a radar sequence. Serves from cache first; falls back to network.
+     * Emits [RadarFetchProgress.Syncing] when returning cached data while a
+     * background refresh is in progress.
      */
     fun fetchRadarSequence(
         station: RadarStation,
@@ -69,26 +65,53 @@ class RadarRepository @Inject constructor(
         latitude: Double = station.latitude,
         longitude: Double = station.longitude
     ): Flow<RadarFetchProgress> = flow {
-        emit(RadarFetchProgress.Loading("Fetching radar frames..."))
-
         val productCode = station.getProductCode(range)
 
+        // Try cache first
+        val cachedFrames = loadCachedFrames(productCode, frameCount)
+        val cachedBackground = loadCachedOverlay(productCode, "background")
+        val cachedLocations = loadCachedOverlay(productCode, "locations")
+        val cachedTopography = loadCachedOverlay(productCode, "topography")
+
+        if (cachedFrames.size >= 6) {
+            // Serve from cache immediately
+            val sequence = RadarSequence(
+                station = station,
+                range = range,
+                frames = cachedFrames,
+                backgroundImage = cachedBackground,
+                locationsOverlay = cachedLocations,
+                topographyOverlay = cachedTopography
+            )
+            emit(RadarFetchProgress.Success(sequence, isSyncing = true))
+        } else {
+            emit(RadarFetchProgress.Loading("Fetching radar frames..."))
+        }
+
+        // Fetch fresh data from network
         val framesResult = bomRadarApi.fetchFrameSequence(productCode, frameCount)
         if (framesResult.isFailure) {
-            emit(RadarFetchProgress.Error(framesResult.exceptionOrNull()?.message ?: "Unknown error"))
+            // If we already emitted cached data, don't override with error
+            if (cachedFrames.size >= 6) return@flow
+            emit(RadarFetchProgress.Error(
+                framesResult.exceptionOrNull()?.message ?: "Unknown error"
+            ))
             return@flow
         }
 
         val frameResponses = framesResult.getOrThrow()
 
-        emit(RadarFetchProgress.Loading("Fetching overlays..."))
+        // Fetch overlays from network (use cached if available)
+        val background = cachedBackground
+            ?: bomRadarApi.fetchOverlay(productCode, "background").getOrNull()
+                ?.also { cacheOverlay(productCode, "background", it) }
+        val locations = cachedLocations
+            ?: bomRadarApi.fetchOverlay(productCode, "locations").getOrNull()
+                ?.also { cacheOverlay(productCode, "locations", it) }
+        val topography = cachedTopography
+            ?: bomRadarApi.fetchOverlay(productCode, "topography").getOrNull()
+                ?.also { cacheOverlay(productCode, "topography", it) }
 
-        // Fetch all three BOM overlay layers
-        val background = bomRadarApi.fetchOverlay(productCode, "background").getOrNull()
-        val locations = bomRadarApi.fetchOverlay(productCode, "locations").getOrNull()
-        val topography = bomRadarApi.fetchOverlay(productCode, "topography").getOrNull()
-
-        // Convert to domain model and cache
         val frames = frameResponses.map { response ->
             val cachedPath = cacheFrame(response)
             RadarFrame(
@@ -99,6 +122,9 @@ class RadarRepository @Inject constructor(
             )
         }
 
+        // Prune old frames
+        pruneOldFrames(productCode, frameCount)
+
         val sequence = RadarSequence(
             station = station,
             range = range,
@@ -108,12 +134,9 @@ class RadarRepository @Inject constructor(
             topographyOverlay = topography
         )
 
-        emit(RadarFetchProgress.Success(sequence))
+        emit(RadarFetchProgress.Success(sequence, isSyncing = false))
     }
 
-    /**
-     * Fetch just the latest frame for quick updates.
-     */
     suspend fun fetchLatestFrame(
         station: RadarStation,
         range: RadarRange = RadarRange.KM_128,
@@ -132,62 +155,93 @@ class RadarRepository @Inject constructor(
         }
     }
 
-    /**
-     * Load a cached frame from disk.
-     */
     suspend fun loadCachedFrame(path: String): Bitmap? = withContext(Dispatchers.IO) {
         try {
             val file = File(path)
-            if (file.exists()) {
-                android.graphics.BitmapFactory.decodeFile(path)
-            } else null
+            if (file.exists()) BitmapFactory.decodeFile(path) else null
         } catch (e: Exception) {
             null
         }
     }
 
-    /**
-     * Clear old cached frames (older than specified hours).
-     */
     suspend fun clearOldCache(olderThanHours: Int = 24) = withContext(Dispatchers.IO) {
         val cutoff = System.currentTimeMillis() - (olderThanHours * 60 * 60 * 1000)
         cacheDir.listFiles()?.forEach { file ->
-            if (file.lastModified() < cutoff) {
-                file.delete()
-            }
+            if (file.lastModified() < cutoff) file.delete()
         }
     }
 
-    /**
-     * Get total cache size in bytes.
-     */
     fun getCacheSize(): Long {
         return cacheDir.listFiles()?.sumOf { it.length() } ?: 0L
     }
 
-    /**
-     * Clear all cached data.
-     */
     suspend fun clearCache() = withContext(Dispatchers.IO) {
         cacheDir.listFiles()?.forEach { it.delete() }
+    }
+
+    // --- Cache helpers ---
+
+    private fun loadCachedFrames(productCode: String, maxFrames: Int): List<RadarFrame> {
+        val prefix = "${productCode}_"
+        val frameFiles = cacheDir.listFiles { f ->
+            f.name.startsWith(prefix) && f.name.endsWith(".png")
+        }?.sortedByDescending { it.name } ?: return emptyList()
+
+        return frameFiles.take(maxFrames).mapNotNull { file ->
+            val epochStr = file.nameWithoutExtension.removePrefix(prefix)
+            val epoch = epochStr.toLongOrNull() ?: return@mapNotNull null
+            val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@mapNotNull null
+            RadarFrame(
+                productCode = productCode,
+                timestamp = Instant.ofEpochSecond(epoch),
+                imagePath = file.absolutePath,
+                bitmap = bitmap
+            )
+        }.sortedBy { it.timestamp }
+    }
+
+    private fun loadCachedOverlay(productCode: String, layer: String): Bitmap? {
+        val file = File(cacheDir, "${productCode}.$layer.png")
+        return if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+    }
+
+    private fun cacheOverlay(productCode: String, layer: String, bitmap: Bitmap) {
+        val file = File(cacheDir, "${productCode}.$layer.png")
+        if (!file.exists()) {
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
     }
 
     private fun cacheFrame(response: RadarFrameResponse): String {
         val fileName = "${response.productCode}_${response.timestamp.epochSecond}.png"
         val file = File(cacheDir, fileName)
-
         if (!file.exists()) {
             FileOutputStream(file).use { out ->
                 response.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
         }
-
         return file.absolutePath
+    }
+
+    private fun pruneOldFrames(productCode: String, keepCount: Int) {
+        val prefix = "${productCode}_"
+        val frameFiles = cacheDir.listFiles { f ->
+            f.name.startsWith(prefix) && f.name.endsWith(".png")
+        }?.sortedByDescending { it.name } ?: return
+
+        if (frameFiles.size > keepCount) {
+            frameFiles.drop(keepCount).forEach { it.delete() }
+        }
     }
 }
 
 sealed class RadarFetchProgress {
     data class Loading(val message: String) : RadarFetchProgress()
-    data class Success(val sequence: RadarSequence) : RadarFetchProgress()
+    data class Success(
+        val sequence: RadarSequence,
+        val isSyncing: Boolean = false
+    ) : RadarFetchProgress()
     data class Error(val message: String) : RadarFetchProgress()
 }

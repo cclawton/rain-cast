@@ -23,6 +23,9 @@ class RainApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
+        // Pre-emptively download radar tiles for last-used station
+        com.rainapp.service.RadarSyncWorker.runOnce(this)
+        com.rainapp.service.RadarSyncWorker.schedule(this)
     }
 
     private fun createNotificationChannels() {
