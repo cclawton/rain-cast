@@ -42,8 +42,9 @@ class BomRadarApi @Inject constructor(
         .withZone(ZoneOffset.UTC)
 
     /**
-     * Fetch multiple recent radar frames by computing timestamps backwards from now.
-     * Generates 2x candidates to tolerate missing frames (404s).
+     * Fetch multiple recent radar frames by scanning timestamps backwards from now.
+     * BOM publishes roughly every 6 minutes but exact times vary, so we try every
+     * 2 minutes over a wide window to reliably discover available frames.
      */
     suspend fun fetchFrameSequence(
         productCode: String,
@@ -52,30 +53,43 @@ class BomRadarApi @Inject constructor(
         try {
             val now = Instant.now()
             val nowMinutes = now.epochSecond / 60
-            val roundedMinutes = nowMinutes - (nowMinutes % FRAME_INTERVAL_MINUTES)
-            val candidateCount = frameCount * 2
+            // Scan every 2 minutes over last 3 hours to catch BOM's actual publish times
+            val scanIntervalMinutes = 2L
+            val scanWindowMinutes = 180L
+            val candidateCount = (scanWindowMinutes / scanIntervalMinutes).toInt()
 
             val candidates = (0 until candidateCount).map { i ->
-                val minutes = roundedMinutes - (i * FRAME_INTERVAL_MINUTES)
+                val minutes = nowMinutes - (i * scanIntervalMinutes)
                 Instant.ofEpochSecond(minutes * 60)
             }
 
-            val results = candidates.map { timestamp ->
-                async(Dispatchers.IO) {
-                    val ts = timestampFormatter.format(timestamp)
-                    val url = "$RADAR_BASE/$productCode.T.$ts.png"
-                    val bitmap = fetchImage(url).getOrNull()
-                    if (bitmap != null) {
-                        RadarFrameResponse(
-                            productCode = productCode,
-                            timestamp = timestamp,
-                            bitmap = bitmap
-                        )
-                    } else null
-                }
-            }.awaitAll().filterNotNull()
+            // Batch into groups to avoid overwhelming the server
+            val batchSize = 20
+            val allResults = mutableListOf<RadarFrameResponse>()
 
-            val frames = results
+            for (batch in candidates.chunked(batchSize)) {
+                val batchResults = batch.map { timestamp ->
+                    async(Dispatchers.IO) {
+                        val ts = timestampFormatter.format(timestamp)
+                        val url = "$RADAR_BASE/$productCode.T.$ts.png"
+                        val bitmap = fetchImage(url).getOrNull()
+                        if (bitmap != null) {
+                            RadarFrameResponse(
+                                productCode = productCode,
+                                timestamp = timestamp,
+                                bitmap = bitmap
+                            )
+                        } else null
+                    }
+                }.awaitAll().filterNotNull()
+
+                allResults.addAll(batchResults)
+
+                // Stop scanning once we have enough frames
+                if (allResults.size >= frameCount) break
+            }
+
+            val frames = allResults
                 .sortedBy { it.timestamp }
                 .takeLast(frameCount)
 
@@ -98,11 +112,10 @@ class BomRadarApi @Inject constructor(
         try {
             val now = Instant.now()
             val nowMinutes = now.epochSecond / 60
-            val roundedMinutes = nowMinutes - (nowMinutes % FRAME_INTERVAL_MINUTES)
 
-            // Try a few recent timestamps in case the latest isn't available yet
-            for (i in 0..4) {
-                val minutes = roundedMinutes - (i * FRAME_INTERVAL_MINUTES)
+            // Try every minute going back to find the most recent frame
+            for (i in 0..30) {
+                val minutes = nowMinutes - i
                 val timestamp = Instant.ofEpochSecond(minutes * 60)
                 val ts = timestampFormatter.format(timestamp)
                 val url = "$RADAR_BASE/$productCode.T.$ts.png"

@@ -107,14 +107,16 @@ private fun RadarContent(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = uiState.stationName ?: "Unknown",
                         style = MaterialTheme.typography.titleSmall
@@ -126,14 +128,18 @@ private fun RadarContent(
                     )
                 }
 
-                // Range selector
-                Row {
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Range selector — full width row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
                     RadarRange.entries.reversed().forEach { range ->
                         FilterChip(
                             selected = uiState.selectedRange == range,
                             onClick = { onRangeChange(range) },
-                            label = { Text(range.description) },
-                            modifier = Modifier.padding(horizontal = 2.dp)
+                            label = { Text(range.description) }
                         )
                     }
                 }
