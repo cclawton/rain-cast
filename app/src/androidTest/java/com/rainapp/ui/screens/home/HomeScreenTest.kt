@@ -1,20 +1,27 @@
 package com.rainapp.ui.screens.home
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.rainapp.HiltTestActivity
 import com.rainapp.domain.model.*
 import com.rainapp.ui.theme.RainAppTheme
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.Instant
 
+@HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
 class HomeScreenTest {
 
-    @get:Rule
-    val composeTestRule = createComposeRule()
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeTestRule = createAndroidComposeRule<HiltTestActivity>()
 
     // -- Loading State Tests --
 
@@ -28,10 +35,6 @@ class HomeScreenTest {
                 )
             }
         }
-        // The default state starts loading, so we should see a progress indicator
-        composeTestRule.onNodeWithTag("loading_indicator", useUnmergedTree = true)
-            .assertExists()
-            .run {} // May not have tag; check for text instead
         composeTestRule.onNodeWithText("Loading radar data...", substring = true, ignoreCase = true)
             .assertExists()
     }

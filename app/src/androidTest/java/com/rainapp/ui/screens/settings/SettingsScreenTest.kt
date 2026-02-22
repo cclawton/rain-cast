@@ -1,18 +1,25 @@
 package com.rainapp.ui.screens.settings
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.rainapp.HiltTestActivity
 import com.rainapp.ui.theme.RainAppTheme
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
 class SettingsScreenTest {
 
-    @get:Rule
-    val composeTestRule = createComposeRule()
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeTestRule = createAndroidComposeRule<HiltTestActivity>()
 
     @Test
     fun settingsScreen_displaysTitle() {
@@ -239,7 +246,6 @@ class SettingsScreenTest {
                 SettingsScreen(onNavigateBack = {})
             }
         }
-        // Verify content at the bottom is reachable by scrolling
         composeTestRule.onNodeWithText("About").performScrollTo()
         composeTestRule.onNodeWithText("About").assertIsDisplayed()
     }

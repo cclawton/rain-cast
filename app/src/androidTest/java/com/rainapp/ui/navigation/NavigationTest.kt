@@ -1,19 +1,26 @@
 package com.rainapp.ui.navigation
 
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.rainapp.HiltTestActivity
 import com.rainapp.RainAppNavigation
 import com.rainapp.ui.theme.RainAppTheme
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@HiltAndroidTest
 @RunWith(AndroidJUnit4::class)
 class NavigationTest {
 
-    @get:Rule
-    val composeTestRule = createComposeRule()
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeTestRule = createAndroidComposeRule<HiltTestActivity>()
 
     @Test
     fun navigation_startsOnHomeScreen() {
@@ -60,11 +67,8 @@ class NavigationTest {
                 RainAppNavigation()
             }
         }
-        // Wait for either loading to complete or the View Radar Map button to appear
-        // In loading state, the button won't be visible, so we need to handle both cases
         composeTestRule.waitForIdle()
 
-        // If the home screen loaded data, the radar button should exist
         val radarButton = composeTestRule.onAllNodesWithText("View Radar Map")
         if (radarButton.fetchSemanticsNodes().isNotEmpty()) {
             radarButton.onFirst().performClick()
