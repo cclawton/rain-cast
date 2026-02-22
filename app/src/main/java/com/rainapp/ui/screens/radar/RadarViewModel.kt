@@ -11,6 +11,7 @@ import com.rainapp.domain.model.LocationPoint
 import com.rainapp.domain.model.RadarRange
 import com.rainapp.domain.model.RadarSequence
 import com.rainapp.domain.model.RadarStation
+import com.rainapp.domain.usecase.RainPredictionEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -22,7 +23,8 @@ import javax.inject.Inject
 class RadarViewModel @Inject constructor(
     private val radarRepository: RadarRepository,
     private val locationProvider: LocationProvider,
-    private val userPreferences: UserPreferences
+    private val userPreferences: UserPreferences,
+    private val predictionEngine: RainPredictionEngine
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RadarUiState())
@@ -124,9 +126,16 @@ class RadarViewModel @Inject constructor(
                             radarSequence = progress.sequence
                             val frames = progress.sequence.frames
 
-                            // RainViewer tiles are centered on the user's coordinates,
-                            // so user position is always at the center of the tile
+                            // RainViewer tiles are centered on the user's coordinates
                             val userPixel = Pair(256, 256)
+
+                            // Compute rain direction from frame analysis
+                            val forecast = predictionEngine.generateForecast(
+                                progress.sequence, location
+                            )
+                            val rainDirection = forecast.rainMovement?.let {
+                                if (it.speedKmH > 1.0) it.directionDegrees else null
+                            }
 
                             val latestFrame = frames.lastOrNull()
                             val timestamp = latestFrame?.timestamp
@@ -142,7 +151,8 @@ class RadarViewModel @Inject constructor(
                                     currentTimestamp = timestamp,
                                     backgroundImage = progress.sequence.backgroundImage,
                                     locationsOverlay = progress.sequence.locationsOverlay,
-                                    userPixelPosition = userPixel
+                                    userPixelPosition = userPixel,
+                                    rainDirectionDegrees = rainDirection
                                 )
                             }
                         }
@@ -173,6 +183,7 @@ data class RadarUiState(
     val backgroundImage: Bitmap? = null,
     val locationsOverlay: Bitmap? = null,
     val userPixelPosition: Pair<Int, Int>? = null,
+    val rainDirectionDegrees: Double? = null,
     val isAnimating: Boolean = false,
     val animationSpeedMs: Int = 200
 )

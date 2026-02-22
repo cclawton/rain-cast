@@ -165,6 +165,7 @@ private fun RadarContent(
                 radarBitmap = uiState.currentFrame,
                 locationsBitmap = uiState.locationsOverlay,
                 userLocation = userOffset,
+                rainDirectionDegrees = uiState.rainDirectionDegrees,
                 scale = scale,
                 offset = offset,
                 modifier = Modifier.fillMaxSize()
@@ -253,13 +254,14 @@ private fun RadarContent(
         }
     }
 
-    // Animation loop
+    // Animation loop - track frame index locally to avoid stale closure capture
     LaunchedEffect(uiState.isAnimating, uiState.totalFrames, uiState.animationSpeedMs) {
         if (uiState.isAnimating && uiState.totalFrames > 1) {
+            var frameIndex = uiState.currentFrameIndex
             while (true) {
                 delay(uiState.animationSpeedMs.toLong())
-                val nextFrame = (uiState.currentFrameIndex + 1) % uiState.totalFrames
-                onFrameChange(nextFrame)
+                frameIndex = (frameIndex + 1) % uiState.totalFrames
+                onFrameChange(frameIndex)
             }
         }
     }
@@ -271,6 +273,7 @@ private fun RadarImageCanvas(
     radarBitmap: Bitmap?,
     locationsBitmap: Bitmap?,
     userLocation: Offset?,
+    rainDirectionDegrees: Double?,
     scale: Float,
     offset: Offset,
     modifier: Modifier = Modifier
@@ -293,7 +296,7 @@ private fun RadarImageCanvas(
         val destSize = IntSize(scaledSize.toInt(), scaledSize.toInt())
 
         drawIntoCanvas { canvas ->
-            // Draw background
+            // Draw background map
             backgroundBitmap?.let { bitmap ->
                 canvas.drawImageRect(
                     image = bitmap.asImageBitmap(),
@@ -342,6 +345,62 @@ private fun RadarImageCanvas(
                 radius = 4.dp.toPx(),
                 center = Offset(markerX, markerY)
             )
+        }
+
+        // Draw rain direction arrow pointing FROM the rain source toward center
+        rainDirectionDegrees?.let { degrees ->
+            userLocation?.let { loc ->
+                val markerX = destOffset.x + (loc.x * destSize.width)
+                val markerY = destOffset.y + (loc.y * destSize.height)
+                val arrowLength = 60.dp.toPx() * scale
+                val headLength = 14.dp.toPx() * scale
+
+                // Direction rain is coming FROM — arrow starts at edge, points to center
+                val rad = Math.toRadians(degrees).toFloat()
+                val startX = markerX + kotlin.math.sin(rad) * arrowLength
+                val startY = markerY - kotlin.math.cos(rad) * arrowLength
+                val endX = markerX + kotlin.math.sin(rad) * 20.dp.toPx()
+                val endY = markerY - kotlin.math.cos(rad) * 20.dp.toPx()
+
+                val arrowColor = Color(0xFF2196F3)
+
+                // Arrow shaft
+                drawLine(
+                    color = arrowColor,
+                    start = Offset(startX, startY),
+                    end = Offset(endX, endY),
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                // Arrowhead
+                val headAngle = 0.45f  // ~25 degrees
+                val dx = endX - startX
+                val dy = endY - startY
+                val len = kotlin.math.sqrt(dx * dx + dy * dy)
+                val ux = dx / len
+                val uy = dy / len
+
+                val leftX = endX - headLength * (ux * kotlin.math.cos(headAngle) - uy * kotlin.math.sin(headAngle))
+                val leftY = endY - headLength * (uy * kotlin.math.cos(headAngle) + ux * kotlin.math.sin(headAngle))
+                val rightX = endX - headLength * (ux * kotlin.math.cos(headAngle) + uy * kotlin.math.sin(headAngle))
+                val rightY = endY - headLength * (uy * kotlin.math.cos(headAngle) - ux * kotlin.math.sin(headAngle))
+
+                val headPath = Path().apply {
+                    moveTo(endX, endY)
+                    lineTo(leftX, leftY)
+                    moveTo(endX, endY)
+                    lineTo(rightX, rightY)
+                }
+                drawPath(
+                    path = headPath,
+                    color = arrowColor,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 3.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                )
+            }
         }
     }
 }

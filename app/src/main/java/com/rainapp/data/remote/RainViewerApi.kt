@@ -148,6 +148,30 @@ class RainViewerApi @Inject constructor(
         return "$host$path/$TILE_SIZE/$zoom/$latitude/$longitude/$COLOR_SCHEME/${SMOOTH}_${SNOW}.png"
     }
 
+    /**
+     * Fetch an OpenStreetMap background tile for the given location and zoom.
+     */
+    suspend fun fetchMapTile(
+        latitude: Double,
+        longitude: Double,
+        range: RadarRange
+    ): Result<Bitmap> = withContext(Dispatchers.IO) {
+        val zoom = rangeToZoom(range)
+        val (tileX, tileY) = latLonToTileCoords(latitude, longitude, zoom)
+        val url = "https://tile.openstreetmap.org/$zoom/$tileX/$tileY.png"
+        fetchImage(url, userAgent = "RainCast/1.0 Android")
+    }
+
+    private fun latLonToTileCoords(lat: Double, lon: Double, zoom: Int): Pair<Int, Int> {
+        val n = 1 shl zoom
+        val x = ((lon + 180.0) / 360.0 * n).toInt().coerceIn(0, n - 1)
+        val latRad = Math.toRadians(lat)
+        val y = ((1.0 - kotlin.math.ln(
+            kotlin.math.tan(latRad) + 1.0 / kotlin.math.cos(latRad)
+        ) / Math.PI) / 2.0 * n).toInt().coerceIn(0, n - 1)
+        return Pair(x, y)
+    }
+
     private fun rangeToZoom(range: RadarRange): Int = when (range) {
         RadarRange.KM_512 -> 4
         RadarRange.KM_256 -> 5
@@ -155,10 +179,11 @@ class RainViewerApi @Inject constructor(
         RadarRange.KM_64 -> 7
     }
 
-    private fun fetchImage(url: String): Result<Bitmap> {
+    private fun fetchImage(url: String, userAgent: String = "RainCast/1.0"): Result<Bitmap> {
         return try {
             val request = Request.Builder()
                 .url(url)
+                .header("User-Agent", userAgent)
                 .build()
 
             val response = httpClient.newCall(request).execute()

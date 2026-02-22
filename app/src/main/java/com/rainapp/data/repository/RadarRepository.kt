@@ -82,6 +82,11 @@ class RadarRepository @Inject constructor(
 
         val frameResponses = framesResult.getOrThrow()
 
+        emit(RadarFetchProgress.Loading("Fetching map background..."))
+
+        // Fetch background map tile
+        val mapTile = rainViewerApi.fetchMapTile(latitude, longitude, range).getOrNull()
+
         // Convert to domain model and cache
         val frames = frameResponses.map { response ->
             val cachedPath = cacheFrame(response)
@@ -97,7 +102,7 @@ class RadarRepository @Inject constructor(
             station = station,
             range = range,
             frames = frames,
-            backgroundImage = null,
+            backgroundImage = mapTile,
             locationsOverlay = null,
             topographyOverlay = null
         )

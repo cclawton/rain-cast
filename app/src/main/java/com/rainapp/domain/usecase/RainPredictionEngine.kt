@@ -21,27 +21,6 @@ import kotlin.math.*
 class RainPredictionEngine @Inject constructor() {
 
     companion object {
-        // BOM radar color palette to intensity mapping (approximate)
-        // Colors are from light blue (light rain) to purple/red (heavy rain)
-        private val INTENSITY_COLORS = listOf(
-            ColorRange(0xFFF0F0F0.toInt(), 0xFFFFFFFF.toInt(), 0),   // No rain (transparent/white)
-            ColorRange(0xFFCCFFFF.toInt(), 0xFFE0FFFF.toInt(), 1),   // Very light
-            ColorRange(0xFF99FFFF.toInt(), 0xFFCCFFFF.toInt(), 2),   // Light
-            ColorRange(0xFF00FFFF.toInt(), 0xFF99FFFF.toInt(), 3),   // Light-moderate
-            ColorRange(0xFF00FF00.toInt(), 0xFF99FF99.toInt(), 4),   // Moderate
-            ColorRange(0xFF99FF00.toInt(), 0xFFCCFF00.toInt(), 5),   // Moderate
-            ColorRange(0xFFFFFF00.toInt(), 0xFFFFFF99.toInt(), 6),   // Moderate-heavy
-            ColorRange(0xFFFFCC00.toInt(), 0xFFFFE000.toInt(), 7),   // Heavy
-            ColorRange(0xFFFF9900.toInt(), 0xFFFFCC00.toInt(), 8),   // Heavy
-            ColorRange(0xFFFF6600.toInt(), 0xFFFF9900.toInt(), 9),   // Very heavy
-            ColorRange(0xFFFF0000.toInt(), 0xFFFF6600.toInt(), 10),  // Very heavy
-            ColorRange(0xFFCC0000.toInt(), 0xFFFF0000.toInt(), 11),  // Intense
-            ColorRange(0xFF990000.toInt(), 0xFFCC0000.toInt(), 12),  // Intense
-            ColorRange(0xFFFF00FF.toInt(), 0xFFFF66FF.toInt(), 13),  // Extreme
-            ColorRange(0xFFCC00CC.toInt(), 0xFFFF00FF.toInt(), 14),  // Extreme
-            ColorRange(0xFF9900CC.toInt(), 0xFFCC00CC.toInt(), 15)   // Maximum
-        )
-
         // Prediction parameters
         private const val PREDICTION_MINUTES = 60
         private const val PREDICTION_INTERVAL = 5  // Minutes between predictions
@@ -88,40 +67,15 @@ class RainPredictionEngine @Inject constructor() {
 
     /**
      * Convert a geographic location to pixel coordinates on the radar image.
+     * RainViewer tiles are centered on the user's coordinates, so user is at center.
      */
     private fun locationToPixel(
-        location: LocationPoint,
-        station: RadarStation,
-        range: RadarRange
+        @Suppress("UNUSED_PARAMETER") location: LocationPoint,
+        @Suppress("UNUSED_PARAMETER") station: RadarStation,
+        @Suppress("UNUSED_PARAMETER") range: RadarRange
     ): Pair<Int, Int> {
-        // Standard BOM radar images are 512x512 pixels
-        val imageSize = 512
-        val centerPixel = imageSize / 2
-
-        // Calculate distance and bearing from radar to location
-        val distance = haversineDistance(
-            station.latitude, station.longitude,
-            location.latitude, location.longitude
-        )
-
-        val bearing = calculateBearing(
-            station.latitude, station.longitude,
-            location.latitude, location.longitude
-        )
-
-        // Convert distance to pixels (range.kilometers covers half the image width)
-        val pixelsPerKm = centerPixel.toDouble() / range.kilometers
-        val distancePixels = distance * pixelsPerKm
-
-        // Convert bearing to x,y offset
-        val bearingRad = Math.toRadians(bearing)
-        val xOffset = sin(bearingRad) * distancePixels
-        val yOffset = -cos(bearingRad) * distancePixels  // Negative because y increases downward
-
-        val x = (centerPixel + xOffset).toInt().coerceIn(0, imageSize - 1)
-        val y = (centerPixel + yOffset).toInt().coerceIn(0, imageSize - 1)
-
-        return Pair(x, y)
+        // RainViewer tiles are 512x512 and centered on the user's location
+        return Pair(256, 256)
     }
 
     /**
@@ -357,7 +311,7 @@ class RainPredictionEngine @Inject constructor() {
     }
 
     /**
-     * Sample intensity at a pixel location with averaging over nearby pixels.
+     * Sample intensity at a pixel location, averaging non-zero nearby pixels.
      */
     private fun sampleIntensity(bitmap: Bitmap, x: Int, y: Int): Int {
         val samples = mutableListOf<Int>()
@@ -370,57 +324,87 @@ class RainPredictionEngine @Inject constructor() {
             }
         }
 
-        // Return maximum in sample area (captures approaching rain edge)
-        return samples.maxOrNull() ?: 0
+        // Average non-zero samples for accurate intensity reading
+        val nonZero = samples.filter { it > 0 }
+        return if (nonZero.isEmpty()) 0 else nonZero.average().toInt()
     }
 
     /**
-     * Convert a pixel color to BOM intensity scale (0-15).
+     * Convert a pixel color to intensity scale (0-15) using RainViewer color scheme 2.
+     *
+     * RainViewer scheme 2 progression: Green → Yellow → Orange → Red → Dark red
+     * dBZ 10-20: greens, dBZ 20-35: yellow-greens/yellows,
+     * dBZ 35-45: oranges, dBZ 45-55+: reds/dark reds
      */
     private fun getIntensityFromColor(color: Int): Int {
         val alpha = Color.alpha(color)
-        if (alpha < 50) return 0  // Transparent
+        if (alpha < 30) return 0  // Transparent = no rain
 
         val r = Color.red(color)
         val g = Color.green(color)
         val b = Color.blue(color)
 
-        // Simple heuristic based on BOM color palette
+        // Very dark or very bright with low saturation = no rain
+        val maxC = maxOf(r, g, b)
+        val minC = minOf(r, g, b)
+        if (maxC < 30) return 0
+
+        // Gray (low saturation) = very light rain (dBZ ~10)
+        if (maxC - minC < 30 && maxC > 150) return 1
+
+        // Use HSV for robust color classification
+        val hsv = FloatArray(3)
+        Color.RGBToHSV(r, g, b, hsv)
+        val hue = hsv[0]
+        val sat = hsv[1]
+        val value = hsv[2]
+
+        if (sat < 0.15f) return if (value > 0.6f) 1 else 0
+
         return when {
-            r < 50 && g < 50 && b < 50 -> 0          // Black/dark
-            r > 200 && g > 200 && b > 200 -> 0       // White/background
-            b > r && b > g -> ((b - 100) / 20).coerceIn(1, 4)  // Blues = light rain
-            g > r && g > b -> ((g - 100) / 25 + 3).coerceIn(3, 6)  // Greens = moderate
-            r > 200 && g > 200 && b < 100 -> 6       // Yellow
-            r > 200 && g > 100 && b < 100 -> ((r - g) / 20 + 7).coerceIn(7, 10)  // Orange-red
-            r > 150 && b > 100 -> ((r + b) / 40).coerceIn(11, 15)  // Purple/magenta = intense
-            r > 100 -> (r / 20).coerceIn(8, 12)      // Red shades
+            // Green range (dBZ 10-25): intensity 1-5
+            hue in 80f..160f -> {
+                val progress = (sat * value).coerceIn(0f, 1f)
+                (1 + progress * 4).toInt().coerceIn(1, 5)
+            }
+            // Yellow-green (dBZ 25-30): intensity 5-6
+            hue in 50f..80f -> if (value > 0.8f) 6 else 5
+            // Yellow (dBZ 30-36): intensity 7-8
+            hue in 35f..50f -> if (value > 0.9f) 8 else 7
+            // Orange (dBZ 36-45): intensity 8-10
+            hue in 15f..35f -> (8 + ((35 - hue) / 10).toInt()).coerceIn(8, 10)
+            // Red (dBZ 45-55): intensity 11-13
+            hue < 15f || hue >= 350f -> if (value > 0.6f) 11 else 13
+            // Purple/magenta (dBZ 55+): intensity 14-15
+            hue in 270f..350f -> if (hue > 310) 14 else 15
+            // Blue (extreme dBZ): intensity 15
+            hue in 200f..270f -> 15
             else -> 0
         }
     }
 
     /**
-     * Convert BOM intensity (0-15) to approximate rain rate in mm/hour.
+     * Convert intensity (0-15) to approximate rain rate in mm/hour.
+     * Based on standard dBZ to rain rate relationship: Z = 200 * R^1.6
      */
     private fun intensityToRainRate(intensity: Int): Double {
-        // Approximate mapping based on BOM documentation
         return when (intensity) {
             0 -> 0.0
-            1 -> 0.2
-            2 -> 0.5
-            3 -> 1.0
-            4 -> 2.0
-            5 -> 4.0
-            6 -> 8.0
-            7 -> 12.0
-            8 -> 20.0
-            9 -> 30.0
-            10 -> 45.0
-            11 -> 65.0
-            12 -> 90.0
-            13 -> 120.0
-            14 -> 160.0
-            15 -> 200.0
+            1 -> 0.2    // ~10 dBZ - drizzle
+            2 -> 0.5    // ~14 dBZ
+            3 -> 1.0    // ~18 dBZ - light rain
+            4 -> 2.0    // ~22 dBZ
+            5 -> 4.0    // ~26 dBZ - moderate
+            6 -> 6.0    // ~29 dBZ
+            7 -> 10.0   // ~32 dBZ
+            8 -> 16.0   // ~35 dBZ - heavy
+            9 -> 25.0   // ~38 dBZ
+            10 -> 40.0  // ~42 dBZ - very heavy
+            11 -> 55.0  // ~45 dBZ
+            12 -> 75.0  // ~48 dBZ - intense
+            13 -> 100.0 // ~52 dBZ
+            14 -> 140.0 // ~56 dBZ - extreme
+            15 -> 200.0 // ~60 dBZ
             else -> 0.0
         }
     }
@@ -461,9 +445,3 @@ class RainPredictionEngine @Inject constructor() {
         return sqrt(map { (it - mean).pow(2) }.average())
     }
 }
-
-private data class ColorRange(
-    val minColor: Int,
-    val maxColor: Int,
-    val intensity: Int
-)

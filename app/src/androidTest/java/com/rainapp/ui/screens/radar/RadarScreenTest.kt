@@ -99,4 +99,18 @@ class RadarScreenTest {
         val state = RadarUiState()
         assert(state.userPixelPosition == null) { "Expected null pixel position by default" }
     }
+
+    @Test
+    fun radarUiState_rainDirection_isNull_byDefault() {
+        val state = RadarUiState()
+        assert(state.rainDirectionDegrees == null) { "Expected null rain direction by default" }
+    }
+
+    @Test
+    fun radarUiState_rainDirection_canBeSet() {
+        val state = RadarUiState(rainDirectionDegrees = 270.0)
+        assert(state.rainDirectionDegrees == 270.0) {
+            "Expected 270.0 but got ${state.rainDirectionDegrees}"
+        }
+    }
 }
