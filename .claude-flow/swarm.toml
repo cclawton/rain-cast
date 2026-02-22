@@ -1,0 +1,425 @@
+# Rain Cast Android App - Claude Flow Swarm Configuration
+# Topology: hierarchical-mesh | Strategy: specialized
+# Pipeline: research -> planning -> building -> testing -> deployment
+
+[swarm]
+name = "rain-cast-swarm"
+description = "Multi-agent swarm for the Rain Cast Android weather app (BOM radar, Compose UI, MVVM/Clean Architecture)"
+topology = "hierarchical"
+strategy = "specialized"
+max_agents = 8
+consensus = "raft"
+memory_namespace = "rain-cast"
+
+[swarm.coordination]
+pipeline = ["research", "planning", "building", "testing", "deployment"]
+parallel_groups = [["researcher"], ["architect"], ["builder", "tester"], ["devops"]]
+checkpoint_frequency = "post-task"
+
+# =============================================================================
+# Agent: Researcher
+# =============================================================================
+[agents.researcher]
+name = "researcher"
+role = "Research Specialist"
+description = """
+Researches Android best practices, BOM (Bureau of Meteorology) radar API \
+documentation and endpoints, Espresso/Compose UI testing patterns, GitHub \
+Actions workflows for Android builds, and Jetpack library updates. Produces \
+structured findings that feed into the architect's planning phase.
+"""
+type = "researcher"
+priority = 1
+
+[agents.researcher.capabilities]
+tools = [
+    "web_search",
+    "web_fetch",
+    "file_read",
+    "memory_store",
+    "memory_search",
+]
+allowed_domains = [
+    "developer.android.com",
+    "bom.gov.au",
+    "github.com",
+    "kotlinlang.org",
+    "dagger.dev",
+    "square.github.io",
+    "docs.gradle.org",
+    "medium.com",
+    "stackoverflow.com",
+]
+
+[agents.researcher.task_queue]
+name = "research-queue"
+max_concurrent = 2
+tasks = [
+    "Research BOM radar API v2 endpoints, authentication, and rain-map tile URLs",
+    "Research Jetpack Compose + Material3 best practices for weather dashboard UIs",
+    "Research Espresso and Compose UI test patterns for location-aware apps",
+    "Research GitHub Actions android-build action, caching Gradle, and tag-triggered releases",
+    "Research Hilt dependency injection patterns for Repository + WorkManager + ViewModel",
+    "Research Room database migration strategies for radar frame caching",
+    "Research Android 14 (API 34) permission model changes for location and notifications",
+]
+
+[agents.researcher.output]
+format = "markdown"
+store_to_memory = true
+memory_tags = ["research", "android", "bom-radar", "best-practices"]
+
+[agents.researcher.dependencies]
+depends_on = []
+blocks = ["architect"]
+
+# =============================================================================
+# Agent: Architect
+# =============================================================================
+[agents.architect]
+name = "architect"
+role = "Architecture Planner"
+description = """
+Plans and enforces architecture decisions for the Rain Cast app. Reviews code \
+structure to ensure MVVM with Clean Architecture layering (ui -> domain -> data). \
+Validates separation of concerns across Hilt modules, use cases, repositories, \
+and ViewModels. Consumes research findings to produce ADRs and implementation plans.
+"""
+type = "planner"
+priority = 2
+
+[agents.architect.capabilities]
+tools = [
+    "file_read",
+    "file_search",
+    "grep",
+    "memory_search",
+    "memory_store",
+]
+review_paths = [
+    "app/src/main/java/com/rainapp/di/",
+    "app/src/main/java/com/rainapp/domain/",
+    "app/src/main/java/com/rainapp/data/",
+    "app/src/main/java/com/rainapp/ui/",
+    "app/src/main/java/com/rainapp/service/",
+]
+
+[agents.architect.task_queue]
+name = "planning-queue"
+max_concurrent = 1
+tasks = [
+    "Review and validate Clean Architecture layer boundaries (ui/domain/data)",
+    "Audit Hilt DI graph in AppModule for correct scoping and lifecycle",
+    "Plan RadarRepository caching strategy with Room + in-memory LRU",
+    "Define ViewModel state management patterns using StateFlow and UiState sealed classes",
+    "Plan Navigation graph structure for Home, Radar, and Settings screens",
+    "Create ADR for BOM API integration approach (direct REST vs. tile proxy)",
+    "Plan error handling strategy across network, location, and permission failures",
+    "Review RainPredictionEngine algorithm and suggest improvements",
+]
+
+[agents.architect.constraints]
+patterns = ["MVVM", "Clean Architecture", "Repository Pattern", "Use Case Pattern"]
+max_file_lines = 500
+enforce_layer_boundaries = true
+layer_rules = [
+    "ui layer MUST NOT import from data layer directly",
+    "domain layer MUST NOT import from ui or data layers",
+    "data layer implements domain interfaces only",
+    "ViewModels depend on UseCases, never on Repositories directly",
+]
+
+[agents.architect.dependencies]
+depends_on = ["researcher"]
+blocks = ["builder"]
+
+# =============================================================================
+# Agent: Builder
+# =============================================================================
+[agents.builder]
+name = "builder"
+role = "Code Builder"
+description = """
+Handles all code generation, Gradle builds, and APK creation for the Rain Cast \
+app. Implements features following the architect's plans, writes Kotlin code \
+with Jetpack Compose, configures Gradle build scripts, and produces debug/release \
+APKs. Works with Kotlin 1.9, Compose BOM 2023.10, Hilt 2.48, and targets API 34.
+"""
+type = "coder"
+priority = 3
+
+[agents.builder.capabilities]
+tools = [
+    "file_read",
+    "file_write",
+    "file_edit",
+    "bash",
+    "grep",
+    "memory_search",
+]
+languages = ["kotlin", "groovy", "xml"]
+frameworks = [
+    "jetpack-compose",
+    "hilt",
+    "retrofit",
+    "room",
+    "workmanager",
+    "navigation-compose",
+    "coil",
+    "vico-charts",
+]
+
+[agents.builder.build]
+commands = [
+    { name = "assemble_debug", cmd = "./gradlew assembleDebug", timeout = 300000 },
+    { name = "assemble_release", cmd = "./gradlew assembleRelease", timeout = 600000 },
+    { name = "lint", cmd = "./gradlew lintDebug", timeout = 120000 },
+    { name = "ksp", cmd = "./gradlew kspDebugKotlin", timeout = 180000 },
+    { name = "clean", cmd = "./gradlew clean", timeout = 60000 },
+]
+gradle_wrapper = true
+java_version = "17"
+kotlin_version = "1.9.20"
+compile_sdk = 34
+min_sdk = 26
+
+[agents.builder.task_queue]
+name = "build-queue"
+max_concurrent = 1
+tasks = [
+    "Implement BomRadarApi Retrofit service with proper error handling",
+    "Build RadarRepository with Room caching and network-first strategy",
+    "Implement RainPredictionEngine use case with radar frame analysis",
+    "Build HomeScreen Compose UI with rain probability card and timeline",
+    "Build RadarScreen with animated radar overlay and map tiles",
+    "Build SettingsScreen with notification preferences and station selection",
+    "Implement RainCheckWorker periodic background rain monitoring",
+    "Implement RainWidget glance widget for home screen",
+    "Configure ProGuard/R8 rules for release builds",
+    "Run assembleDebug and fix all compilation errors",
+]
+
+[agents.builder.output]
+artifacts = [
+    "app/build/outputs/apk/debug/app-debug.apk",
+    "app/build/outputs/apk/release/app-release.apk",
+]
+
+[agents.builder.dependencies]
+depends_on = ["architect"]
+blocks = ["tester"]
+
+# =============================================================================
+# Agent: Tester
+# =============================================================================
+[agents.tester]
+name = "tester"
+role = "Test Engineer"
+description = """
+Creates and runs Espresso UI tests, Compose UI tests, and JUnit unit tests for \
+the Rain Cast app. Validates screen navigation, ViewModel logic, repository \
+data flows, use case correctness, and widget rendering. Uses MockK for mocking, \
+kotlinx-coroutines-test for coroutine testing, and Compose test APIs for UI \
+assertions.
+"""
+type = "tester"
+priority = 4
+
+[agents.tester.capabilities]
+tools = [
+    "file_read",
+    "file_write",
+    "file_edit",
+    "bash",
+    "grep",
+    "memory_search",
+]
+test_frameworks = [
+    "junit4",
+    "espresso",
+    "compose-ui-test",
+    "mockk",
+    "kotlinx-coroutines-test",
+]
+
+[agents.tester.test_config]
+unit_test_dir = "app/src/test/java/com/rainapp"
+instrumented_test_dir = "app/src/androidTest/java/com/rainapp"
+commands = [
+    { name = "unit_tests", cmd = "./gradlew testDebugUnitTest", timeout = 300000 },
+    { name = "instrumented_tests", cmd = "./gradlew connectedDebugAndroidTest", timeout = 600000 },
+    { name = "lint_test", cmd = "./gradlew lintDebug", timeout = 120000 },
+]
+coverage_threshold = 70
+fail_on_coverage_drop = true
+
+[agents.tester.task_queue]
+name = "test-queue"
+max_concurrent = 2
+tasks = [
+    "Write unit tests for RainPredictionEngine with mocked RadarFrames",
+    "Write unit tests for HomeViewModel state transitions and error handling",
+    "Write unit tests for RadarViewModel radar frame loading and animation",
+    "Write unit tests for RadarRepository with MockK (network + cache scenarios)",
+    "Write Compose UI tests for HomeScreen rain probability display",
+    "Write Compose UI tests for RadarScreen radar overlay rendering",
+    "Write Compose UI tests for SettingsScreen preference toggles",
+    "Write Espresso navigation tests across Home -> Radar -> Settings flow",
+    "Write unit tests for RainCheckWorker scheduling and notification logic",
+    "Write integration test for BomRadarApi response parsing",
+    "Validate all ViewModels handle permission-denied and network-error states",
+]
+
+[agents.tester.coverage]
+targets = [
+    { path = "com.rainapp.domain.usecase", min = 90 },
+    { path = "com.rainapp.ui.screens", min = 70 },
+    { path = "com.rainapp.data.repository", min = 80 },
+    { path = "com.rainapp.service", min = 60 },
+]
+
+[agents.tester.dependencies]
+depends_on = ["builder"]
+blocks = ["devops"]
+
+# =============================================================================
+# Agent: DevOps
+# =============================================================================
+[agents.devops]
+name = "devops"
+role = "CI/CD Engineer"
+description = """
+Manages GitHub Actions CI/CD pipelines for the Rain Cast app. Creates workflows \
+for pull request validation, tag-triggered release builds, APK artifact \
+publishing, and automated test execution. Configures Gradle caching, Android SDK \
+setup, signing configuration, and release artifact uploads.
+"""
+type = "coder"
+priority = 5
+
+[agents.devops.capabilities]
+tools = [
+    "file_read",
+    "file_write",
+    "file_edit",
+    "bash",
+    "grep",
+    "memory_search",
+]
+platforms = ["github-actions"]
+languages = ["yaml", "bash", "kotlin"]
+
+[agents.devops.ci_config]
+workflow_dir = ".github/workflows"
+workflows = [
+    { name = "ci.yml", trigger = "pull_request", jobs = ["lint", "test", "build"] },
+    { name = "release.yml", trigger = "tag:v*", jobs = ["test", "build-release", "publish-apk"] },
+]
+android_sdk_version = "34"
+build_tools_version = "34.0.0"
+java_distribution = "temurin"
+java_version = "17"
+gradle_cache = true
+
+[agents.devops.task_queue]
+name = "devops-queue"
+max_concurrent = 1
+tasks = [
+    "Create .github/workflows/ci.yml for PR validation (lint + test + assembleDebug)",
+    "Create .github/workflows/release.yml for tag-triggered release builds",
+    "Configure Gradle caching in GitHub Actions for faster builds",
+    "Set up Android SDK and build-tools installation in CI",
+    "Configure APK artifact upload step using actions/upload-artifact",
+    "Add GitHub Release creation with APK attachment on tag push",
+    "Set up signing configuration for release APKs using GitHub Secrets",
+    "Add branch protection rules documentation for main branch",
+]
+
+[agents.devops.secrets]
+required = [
+    "KEYSTORE_BASE64",
+    "KEYSTORE_PASSWORD",
+    "KEY_ALIAS",
+    "KEY_PASSWORD",
+]
+never_commit = [
+    "*.jks",
+    "*.keystore",
+    "keystore.properties",
+    "local.properties",
+    ".env",
+]
+
+[agents.devops.dependencies]
+depends_on = ["tester"]
+blocks = []
+
+# =============================================================================
+# Shared Memory Configuration
+# =============================================================================
+[memory]
+backend = "hybrid"
+namespace = "rain-cast"
+hnsw_enabled = true
+neural_enabled = true
+
+[memory.namespaces]
+research = { ttl = "7d", tags = ["research", "api", "best-practices"] }
+architecture = { ttl = "30d", tags = ["adr", "patterns", "decisions"] }
+build = { ttl = "1d", tags = ["build", "errors", "artifacts"] }
+tests = { ttl = "3d", tags = ["test-results", "coverage", "failures"] }
+cicd = { ttl = "7d", tags = ["pipeline", "workflows", "deployments"] }
+
+# =============================================================================
+# Hooks & Quality Gates
+# =============================================================================
+[hooks]
+pre_task = ["memory_search"]
+post_task = ["checkpoint", "memory_store"]
+
+[hooks.quality_gates]
+build_must_pass = true
+lint_must_pass = true
+tests_must_pass = true
+coverage_must_meet_threshold = true
+
+[hooks.notifications]
+on_failure = ["architect", "builder"]
+on_success = ["devops"]
+
+# =============================================================================
+# Pipeline Stages
+# =============================================================================
+[[pipeline.stages]]
+name = "research"
+agents = ["researcher"]
+timeout = 600000
+description = "Gather BOM API docs, Android best practices, and CI/CD patterns"
+
+[[pipeline.stages]]
+name = "planning"
+agents = ["architect"]
+timeout = 300000
+depends_on = ["research"]
+description = "Plan architecture, validate layer boundaries, produce ADRs"
+
+[[pipeline.stages]]
+name = "building"
+agents = ["builder"]
+timeout = 900000
+depends_on = ["planning"]
+description = "Implement features, generate code, produce APKs"
+
+[[pipeline.stages]]
+name = "testing"
+agents = ["tester"]
+timeout = 600000
+depends_on = ["building"]
+description = "Run unit tests, Compose UI tests, Espresso tests, check coverage"
+
+[[pipeline.stages]]
+name = "deployment"
+agents = ["devops"]
+timeout = 300000
+depends_on = ["testing"]
+description = "Configure CI/CD, publish workflows, set up release automation"

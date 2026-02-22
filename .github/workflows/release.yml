@@ -1,0 +1,96 @@
+name: Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Extract version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Update version in build.gradle.kts
+        run: |
+          sed -i "s/versionName = \".*\"/versionName = \"${{ steps.version.outputs.VERSION }}\"/" app/build.gradle.kts
+          VERSION_CODE=$(echo "${{ steps.version.outputs.VERSION }}" | sed 's/[^0-9]//g' | head -c 8)
+          if [ -z "$VERSION_CODE" ]; then VERSION_CODE=1; fi
+          sed -i "s/versionCode = [0-9]*/versionCode = ${VERSION_CODE}/" app/build.gradle.kts
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Build release APK (unsigned)
+        run: ./gradlew assembleRelease
+
+      - name: Sign release APK
+        if: env.KEYSTORE_BASE64 != ''
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > keystore.jks
+          $ANDROID_HOME/build-tools/34.0.0/apksigner sign \
+            --ks keystore.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass pass:"$KEYSTORE_PASSWORD" \
+            --key-pass pass:"$KEY_PASSWORD" \
+            --out app/build/outputs/apk/release/app-release-signed.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          rm keystore.jks
+
+      - name: Rename APKs for release
+        run: |
+          VERSION="${{ steps.version.outputs.VERSION }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/RainCast-${VERSION}-debug.apk"
+          if [ -f app/build/outputs/apk/release/app-release-signed.apk ]; then
+            cp app/build/outputs/apk/release/app-release-signed.apk "app/build/outputs/apk/release/RainCast-${VERSION}-release.apk"
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "app/build/outputs/apk/release/RainCast-${VERSION}-release-unsigned.apk"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            app/build/outputs/apk/debug/RainCast-*-debug.apk
+            app/build/outputs/apk/release/RainCast-*-release*.apk
+          body: |
+            ## Rain Cast ${{ steps.version.outputs.VERSION }}
+
+            ### Installation
+            - **Debug APK**: Install directly on your phone or emulator for testing. No signing required.
+            - **Release APK**: Optimized build with ProGuard/R8 minification.
+
+            ### How to install
+            1. Download the debug APK to your phone or emulator
+            2. Enable "Install from unknown sources" if prompted
+            3. Open the APK to install
+
+            For emulator: `adb install RainCast-${{ steps.version.outputs.VERSION }}-debug.apk`

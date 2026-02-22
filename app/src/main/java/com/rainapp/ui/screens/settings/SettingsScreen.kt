@@ -61,7 +61,7 @@ fun SettingsScreen(
                 }
             }
 
-            HorizontalDivider()
+            Divider()
 
             // Location Section
             SettingsSection(title = "Location") {
@@ -82,7 +82,7 @@ fun SettingsScreen(
                 }
             }
 
-            HorizontalDivider()
+            Divider()
 
             // Update Section
             SettingsSection(title = "Background Updates") {
@@ -97,7 +97,7 @@ fun SettingsScreen(
                 )
             }
 
-            HorizontalDivider()
+            Divider()
 
             // Radar Display Section
             SettingsSection(title = "Radar Display") {
@@ -136,7 +136,7 @@ fun SettingsScreen(
                 )
             }
 
-            HorizontalDivider()
+            Divider()
 
             // Appearance Section
             SettingsSection(title = "Appearance") {
@@ -149,7 +149,7 @@ fun SettingsScreen(
                 )
             }
 
-            HorizontalDivider()
+            Divider()
 
             // About Section
             SettingsSection(title = "About") {

@@ -80,9 +80,9 @@ fun RadarScreen(
                 else -> {
                     RadarContent(
                         uiState = uiState,
-                        onPlayPause = { viewModel.togglePlayback() },
+                        onPlayPause = { viewModel.toggleAnimation() },
                         onRangeChange = { viewModel.setRange(it) },
-                        onFrameChange = { viewModel.setFrame(it) }
+                        onFrameChange = { viewModel.seekToFrame(it) }
                     )
                 }
             }
@@ -90,6 +90,7 @@ fun RadarScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RadarContent(
     uiState: RadarUiState,
@@ -115,11 +116,11 @@ private fun RadarContent(
             ) {
                 Column {
                     Text(
-                        text = uiState.radarStation?.name ?: "Unknown",
+                        text = uiState.stationName ?: "Unknown",
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
-                        text = uiState.currentFrameTime ?: "",
+                        text = uiState.currentTimestamp ?: "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -155,18 +156,22 @@ private fun RadarContent(
                     }
                 }
         ) {
+            val userOffset = uiState.userPixelPosition?.let { (x, y) ->
+                Offset(x.toFloat() / 512f, y.toFloat() / 512f)
+            }
+
             RadarImageCanvas(
-                backgroundBitmap = uiState.backgroundBitmap,
-                radarBitmap = uiState.currentFrameBitmap,
-                locationsBitmap = uiState.locationsBitmap,
-                userLocation = uiState.userLocationOnRadar,
+                backgroundBitmap = uiState.backgroundImage,
+                radarBitmap = uiState.currentFrame,
+                locationsBitmap = uiState.locationsOverlay,
+                userLocation = userOffset,
                 scale = scale,
                 offset = offset,
                 modifier = Modifier.fillMaxSize()
             )
 
             // User location indicator legend
-            if (uiState.userLocationOnRadar != null) {
+            if (uiState.userPixelPosition != null) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -202,12 +207,12 @@ private fun RadarContent(
                 modifier = Modifier.padding(16.dp)
             ) {
                 // Frame slider
-                if (uiState.frameCount > 1) {
+                if (uiState.totalFrames > 1) {
                     Slider(
                         value = uiState.currentFrameIndex.toFloat(),
                         onValueChange = { onFrameChange(it.toInt()) },
-                        valueRange = 0f..(uiState.frameCount - 1).toFloat(),
-                        steps = uiState.frameCount - 2,
+                        valueRange = 0f..(uiState.totalFrames - 1).toFloat(),
+                        steps = uiState.totalFrames - 2,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -219,7 +224,7 @@ private fun RadarContent(
                 ) {
                     // Frame counter
                     Text(
-                        text = "Frame ${uiState.currentFrameIndex + 1}/${uiState.frameCount}",
+                        text = "Frame ${uiState.currentFrameIndex + 1}/${uiState.totalFrames}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -227,8 +232,8 @@ private fun RadarContent(
                     // Play/Pause button
                     FilledIconButton(onClick = onPlayPause) {
                         Icon(
-                            imageVector = if (uiState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (uiState.isPlaying) "Pause" else "Play"
+                            imageVector = if (uiState.isAnimating) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (uiState.isAnimating) "Pause" else "Play"
                         )
                     }
 
@@ -249,11 +254,11 @@ private fun RadarContent(
     }
 
     // Animation loop
-    LaunchedEffect(uiState.isPlaying, uiState.frameCount, uiState.animationSpeedMs) {
-        if (uiState.isPlaying && uiState.frameCount > 1) {
+    LaunchedEffect(uiState.isAnimating, uiState.totalFrames, uiState.animationSpeedMs) {
+        if (uiState.isAnimating && uiState.totalFrames > 1) {
             while (true) {
                 delay(uiState.animationSpeedMs.toLong())
-                val nextFrame = (uiState.currentFrameIndex + 1) % uiState.frameCount
+                val nextFrame = (uiState.currentFrameIndex + 1) % uiState.totalFrames
                 onFrameChange(nextFrame)
             }
         }
@@ -270,6 +275,8 @@ private fun RadarImageCanvas(
     offset: Offset,
     modifier: Modifier = Modifier
 ) {
+    val paint = remember { Paint() }
+
     Canvas(modifier = modifier) {
         val canvasWidth = size.width
         val canvasHeight = size.height
@@ -291,7 +298,8 @@ private fun RadarImageCanvas(
                 canvas.drawImageRect(
                     image = bitmap.asImageBitmap(),
                     dstOffset = destOffset,
-                    dstSize = destSize
+                    dstSize = destSize,
+                    paint = paint
                 )
             }
 
@@ -300,7 +308,8 @@ private fun RadarImageCanvas(
                 canvas.drawImageRect(
                     image = bitmap.asImageBitmap(),
                     dstOffset = destOffset,
-                    dstSize = destSize
+                    dstSize = destSize,
+                    paint = paint
                 )
             }
 
@@ -309,7 +318,8 @@ private fun RadarImageCanvas(
                 canvas.drawImageRect(
                     image = bitmap.asImageBitmap(),
                     dstOffset = destOffset,
-                    dstSize = destSize
+                    dstSize = destSize,
+                    paint = paint
                 )
             }
         }
