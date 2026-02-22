@@ -47,7 +47,10 @@ class RainCheckWorker @AssistedInject constructor(
         // Fetch radar data
         var forecast: com.rainapp.domain.model.RainForecast? = null
 
-        radarRepository.fetchRadarSequence(station, RadarRange.KM_128, 6)
+        radarRepository.fetchRadarSequence(
+            station, RadarRange.KM_128, 6,
+            latitude = location.latitude, longitude = location.longitude
+        )
             .collect { progress ->
                 if (progress is RadarFetchProgress.Success) {
                     forecast = predictionEngine.generateForecast(progress.sequence, location)

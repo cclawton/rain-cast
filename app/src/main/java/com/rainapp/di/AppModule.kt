@@ -3,7 +3,7 @@ package com.rainapp.di
 import android.content.Context
 import com.rainapp.data.local.LocationProvider
 import com.rainapp.data.local.UserPreferences
-import com.rainapp.data.remote.BomRadarApi
+import com.rainapp.data.remote.RainViewerApi
 import com.rainapp.data.repository.RadarRepository
 import com.rainapp.domain.usecase.RainPredictionEngine
 import dagger.Module
@@ -37,17 +37,17 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideBomRadarApi(httpClient: OkHttpClient): BomRadarApi {
-        return BomRadarApi(httpClient)
+    fun provideRainViewerApi(httpClient: OkHttpClient): RainViewerApi {
+        return RainViewerApi(httpClient)
     }
 
     @Provides
     @Singleton
     fun provideRadarRepository(
         @ApplicationContext context: Context,
-        bomRadarApi: BomRadarApi
+        rainViewerApi: RainViewerApi
     ): RadarRepository {
-        return RadarRepository(context, bomRadarApi)
+        return RadarRepository(context, rainViewerApi)
     }
 
     @Provides

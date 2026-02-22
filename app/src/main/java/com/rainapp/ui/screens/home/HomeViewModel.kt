@@ -65,9 +65,12 @@ class HomeViewModel @Inject constructor(
                 )
             }
 
-            // Fetch radar data
+            // Fetch radar data centered on user's location
             val range = RadarRange.KM_128
-            radarRepository.fetchRadarSequence(station, range)
+            radarRepository.fetchRadarSequence(
+                station, range,
+                latitude = location.latitude, longitude = location.longitude
+            )
                 .collect { progress ->
                     when (progress) {
                         is RadarFetchProgress.Loading -> {

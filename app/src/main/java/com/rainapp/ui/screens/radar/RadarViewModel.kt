@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rainapp.data.local.LocationProvider
-import com.rainapp.data.local.RadarStations
 import com.rainapp.data.local.UserPreferences
 import com.rainapp.data.repository.RadarFetchProgress
 import com.rainapp.data.repository.RadarRepository
@@ -18,7 +17,6 @@ import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
-import kotlin.math.*
 
 @HiltViewModel
 class RadarViewModel @Inject constructor(
@@ -112,8 +110,11 @@ class RadarViewModel @Inject constructor(
 
             _uiState.update { it.copy(stationName = station.name) }
 
-            // Fetch radar data
-            radarRepository.fetchRadarSequence(station, _uiState.value.selectedRange)
+            // Fetch radar data using user's coordinates for RainViewer tiles
+            radarRepository.fetchRadarSequence(
+                station, _uiState.value.selectedRange,
+                latitude = location.latitude, longitude = location.longitude
+            )
                 .collect { progress ->
                     when (progress) {
                         is RadarFetchProgress.Loading -> {
@@ -123,10 +124,9 @@ class RadarViewModel @Inject constructor(
                             radarSequence = progress.sequence
                             val frames = progress.sequence.frames
 
-                            // Calculate user position on radar
-                            val userPixel = calculateUserPixel(
-                                location, station, _uiState.value.selectedRange
-                            )
+                            // RainViewer tiles are centered on the user's coordinates,
+                            // so user position is always at the center of the tile
+                            val userPixel = Pair(256, 256)
 
                             val latestFrame = frames.lastOrNull()
                             val timestamp = latestFrame?.timestamp
@@ -159,66 +159,6 @@ class RadarViewModel @Inject constructor(
         }
     }
 
-    private fun calculateUserPixel(
-        location: LocationPoint,
-        station: RadarStation,
-        range: RadarRange
-    ): Pair<Int, Int> {
-        val imageSize = 512
-        val centerPixel = imageSize / 2
-
-        val distance = haversineDistance(
-            station.latitude, station.longitude,
-            location.latitude, location.longitude
-        )
-
-        val bearing = calculateBearing(
-            station.latitude, station.longitude,
-            location.latitude, location.longitude
-        )
-
-        val pixelsPerKm = centerPixel.toDouble() / range.kilometers
-        val distancePixels = distance * pixelsPerKm
-
-        val bearingRad = Math.toRadians(bearing)
-        val xOffset = sin(bearingRad) * distancePixels
-        val yOffset = -cos(bearingRad) * distancePixels
-
-        val x = (centerPixel + xOffset).toInt().coerceIn(0, imageSize - 1)
-        val y = (centerPixel + yOffset).toInt().coerceIn(0, imageSize - 1)
-
-        return Pair(x, y)
-    }
-
-    private fun haversineDistance(
-        lat1: Double, lon1: Double,
-        lat2: Double, lon2: Double
-    ): Double {
-        val earthRadiusKm = 6371.0
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLon = Math.toRadians(lon2 - lon1)
-        val a = sin(dLat / 2).pow(2) +
-                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
-                sin(dLon / 2).pow(2)
-        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
-        return earthRadiusKm * c
-    }
-
-    private fun calculateBearing(
-        lat1: Double, lon1: Double,
-        lat2: Double, lon2: Double
-    ): Double {
-        val lat1Rad = Math.toRadians(lat1)
-        val lat2Rad = Math.toRadians(lat2)
-        val dLon = Math.toRadians(lon2 - lon1)
-
-        val y = sin(dLon) * cos(lat2Rad)
-        val x = cos(lat1Rad) * sin(lat2Rad) -
-                sin(lat1Rad) * cos(lat2Rad) * cos(dLon)
-
-        val bearing = Math.toDegrees(atan2(y, x))
-        return (bearing + 360) % 360
-    }
 }
 
 data class RadarUiState(

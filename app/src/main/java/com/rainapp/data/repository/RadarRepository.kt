@@ -3,7 +3,7 @@ package com.rainapp.data.repository
 import android.content.Context
 import android.graphics.Bitmap
 import com.rainapp.data.local.RadarStations
-import com.rainapp.data.remote.BomRadarApi
+import com.rainapp.data.remote.RainViewerApi
 import com.rainapp.data.remote.RadarFrameResponse
 import com.rainapp.domain.model.*
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -23,7 +23,7 @@ import javax.inject.Singleton
 @Singleton
 class RadarRepository @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val bomRadarApi: BomRadarApi
+    private val rainViewerApi: RainViewerApi
 ) {
     private val cacheDir: File by lazy {
         File(context.cacheDir, "radar").also { it.mkdirs() }
@@ -59,28 +59,28 @@ class RadarRepository @Inject constructor(
     }
 
     /**
-     * Fetch a complete radar sequence with overlays.
+     * Fetch a complete radar sequence for a location.
      * Emits progress updates as a Flow.
      */
     fun fetchRadarSequence(
         station: RadarStation,
         range: RadarRange = RadarRange.KM_128,
-        frameCount: Int = 12
+        frameCount: Int = 12,
+        latitude: Double = station.latitude,
+        longitude: Double = station.longitude
     ): Flow<RadarFetchProgress> = flow {
         emit(RadarFetchProgress.Loading("Fetching radar frames..."))
 
-        // Fetch frames
-        val framesResult = bomRadarApi.fetchFrameSequence(station, range, frameCount)
+        // Fetch frames from RainViewer using coordinates
+        val framesResult = rainViewerApi.fetchFrameSequence(
+            latitude, longitude, range, frameCount
+        )
         if (framesResult.isFailure) {
             emit(RadarFetchProgress.Error(framesResult.exceptionOrNull()?.message ?: "Unknown error"))
             return@flow
         }
 
         val frameResponses = framesResult.getOrThrow()
-        emit(RadarFetchProgress.Loading("Fetching overlays..."))
-
-        // Fetch overlays
-        val overlays = bomRadarApi.fetchAllOverlays(station, range)
 
         // Convert to domain model and cache
         val frames = frameResponses.map { response ->
@@ -97,9 +97,9 @@ class RadarRepository @Inject constructor(
             station = station,
             range = range,
             frames = frames,
-            backgroundImage = overlays.background,
-            locationsOverlay = overlays.locations,
-            topographyOverlay = overlays.topography
+            backgroundImage = null,
+            locationsOverlay = null,
+            topographyOverlay = null
         )
 
         emit(RadarFetchProgress.Success(sequence))
@@ -110,9 +110,11 @@ class RadarRepository @Inject constructor(
      */
     suspend fun fetchLatestFrame(
         station: RadarStation,
-        range: RadarRange = RadarRange.KM_128
+        range: RadarRange = RadarRange.KM_128,
+        latitude: Double = station.latitude,
+        longitude: Double = station.longitude
     ): Result<RadarFrame> = withContext(Dispatchers.IO) {
-        bomRadarApi.fetchLatestFrame(station, range).map { response ->
+        rainViewerApi.fetchLatestFrame(latitude, longitude, range).map { response ->
             val cachedPath = cacheFrame(response)
             RadarFrame(
                 productCode = response.productCode,
