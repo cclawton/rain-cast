@@ -29,7 +29,7 @@ data class RadarStation(
             RadarRange.KM_128 -> 3
             RadarRange.KM_64 -> 4
         }
-        return "IDR${id}$rangeDigit"
+        return "IDR%02d%d".format(id, rangeDigit)
     }
 
     /**
