@@ -53,20 +53,18 @@ class BomRadarApi @Inject constructor(
         try {
             val now = Instant.now()
             val nowMinutes = now.epochSecond / 60
-            // BOM publishes every ~6 minutes. Scan at 6-min intervals over 2 hours,
-            // which covers 20 slots — plenty for 12 frames with room for gaps.
-            val scanIntervalMinutes = 6L
-            val scanWindowMinutes = 120L
+            // BOM publishes every ~6-10 minutes at unpredictable offsets.
+            // Scan every 2 minutes over 3 hours to reliably find 12 frames.
+            // Use batches of 30 to balance parallelism vs server load.
+            val scanIntervalMinutes = 2L
+            val scanWindowMinutes = 180L
             val candidateCount = (scanWindowMinutes / scanIntervalMinutes).toInt()
 
             val candidates = (0 until candidateCount).map { i ->
                 val minutes = nowMinutes - (i * scanIntervalMinutes)
-                // Round down to nearest even minute (BOM timestamps are always even)
-                val rounded = minutes - (minutes % 2)
-                Instant.ofEpochSecond(rounded * 60)
-            }.distinct()
+                Instant.ofEpochSecond(minutes * 60)
+            }
 
-            // Larger batches since we have fewer candidates now
             val batchSize = 30
             val allResults = mutableListOf<RadarFrameResponse>()
 
