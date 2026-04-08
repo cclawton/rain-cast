@@ -13,6 +13,9 @@ import com.rainapp.domain.model.RadarRange
 import com.rainapp.domain.model.RadarStation
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.FileOutputStream
@@ -58,13 +61,17 @@ class RadarSyncWorker @AssistedInject constructor(
             )
         }
 
+        private const val KEY_ACTIVE_RANGE_ONLY = "active_range_only"
+
         fun runOnce(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
+            // One-shot sync only fetches the active range for fast startup
             val workRequest = OneTimeWorkRequestBuilder<RadarSyncWorker>()
                 .setConstraints(constraints)
+                .setInputData(workDataOf(KEY_ACTIVE_RANGE_ONLY to true))
                 .build()
 
             WorkManager.getInstance(context).enqueue(workRequest)
@@ -85,10 +92,20 @@ class RadarSyncWorker @AssistedInject constructor(
             return Result.success()
         }
 
-        Log.d(TAG, "Syncing radar cache for ${station.name} (ID ${station.id})")
+        val activeRangeOnly = inputData.getBoolean(KEY_ACTIVE_RANGE_ONLY, false)
+        val preferredRange = try {
+            RadarRange.valueOf(settings.preferredRadarRange)
+        } catch (_: Exception) {
+            RadarRange.KM_128
+        }
+
+        // On one-shot startup sync, only fetch the active range for speed
+        val rangesToSync = if (activeRangeOnly) listOf(preferredRange) else RadarRange.entries
+
+        Log.d(TAG, "Syncing radar cache for ${station.name} (ID ${station.id}), ranges: ${rangesToSync.size}")
 
         var synced = 0
-        for (range in RadarRange.entries) {
+        for (range in rangesToSync) {
             val productCode = station.getProductCode(range)
             try {
                 // Download frames
@@ -99,18 +116,21 @@ class RadarSyncWorker @AssistedInject constructor(
                         cacheFrameToDisk(frame.productCode, frame.timestamp.epochSecond, frame.bitmap)
                     }
                     synced += frames.size
-                    // Clean up old frames for this product code
                     pruneOldFrames(productCode, FRAMES_TO_KEEP)
                 }
 
-                // Download overlays (only if missing)
-                for (layer in listOf("background", "locations", "topography")) {
-                    val overlayFile = File(cacheDir, "${productCode}.$layer.png")
-                    if (!overlayFile.exists()) {
-                        bomRadarApi.fetchOverlay(productCode, layer).getOrNull()?.let { bitmap ->
-                            saveBitmap(bitmap, overlayFile)
+                // Download overlays in parallel (only if missing)
+                coroutineScope {
+                    listOf("background", "locations", "topography").map { layer ->
+                        async {
+                            val overlayFile = File(cacheDir, "${productCode}.$layer.png")
+                            if (!overlayFile.exists()) {
+                                bomRadarApi.fetchOverlay(productCode, layer).getOrNull()?.let { bitmap ->
+                                    saveBitmap(bitmap, overlayFile)
+                                }
+                            }
                         }
-                    }
+                    }.awaitAll()
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to sync $productCode: ${e.message}")
@@ -153,7 +173,7 @@ class RadarSyncWorker @AssistedInject constructor(
 
     private fun saveBitmap(bitmap: Bitmap, file: File) {
         FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, out)
         }
     }
 }

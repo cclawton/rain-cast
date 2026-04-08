@@ -24,8 +24,6 @@ import com.rainapp.ui.screens.radar.RadarScreen
 import com.rainapp.ui.screens.settings.SettingsScreen
 import com.rainapp.ui.theme.RainAppTheme
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -59,9 +57,9 @@ class MainActivity : ComponentActivity() {
         scheduleBackgroundWork()
 
         setContent {
-            val darkMode = remember {
-                runBlocking { userPreferences.settings.first().darkMode }
-            }
+            // Collect theme preference asynchronously to avoid blocking the UI thread
+            val settings by userPreferences.settings.collectAsState(initial = null)
+            val darkMode = settings?.darkMode
 
             val isDarkTheme = when (darkMode) {
                 "dark" -> true

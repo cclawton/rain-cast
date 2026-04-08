@@ -9,6 +9,8 @@ import com.rainapp.data.remote.RadarFrameResponse
 import com.rainapp.domain.model.*
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
@@ -101,16 +103,25 @@ class RadarRepository @Inject constructor(
 
         val frameResponses = framesResult.getOrThrow()
 
-        // Fetch overlays from network (use cached if available)
-        val background = cachedBackground
-            ?: bomRadarApi.fetchOverlay(productCode, "background").getOrNull()
-                ?.also { cacheOverlay(productCode, "background", it) }
-        val locations = cachedLocations
-            ?: bomRadarApi.fetchOverlay(productCode, "locations").getOrNull()
-                ?.also { cacheOverlay(productCode, "locations", it) }
-        val topography = cachedTopography
-            ?: bomRadarApi.fetchOverlay(productCode, "topography").getOrNull()
-                ?.also { cacheOverlay(productCode, "topography", it) }
+        // Fetch overlays from network in parallel (use cached if available)
+        val (background, locations, topography) = coroutineScope {
+            val bg = async {
+                cachedBackground
+                    ?: bomRadarApi.fetchOverlay(productCode, "background").getOrNull()
+                        ?.also { cacheOverlay(productCode, "background", it) }
+            }
+            val loc = async {
+                cachedLocations
+                    ?: bomRadarApi.fetchOverlay(productCode, "locations").getOrNull()
+                        ?.also { cacheOverlay(productCode, "locations", it) }
+            }
+            val topo = async {
+                cachedTopography
+                    ?: bomRadarApi.fetchOverlay(productCode, "topography").getOrNull()
+                        ?.also { cacheOverlay(productCode, "topography", it) }
+            }
+            Triple(bg.await(), loc.await(), topo.await())
+        }
 
         val frames = frameResponses.map { response ->
             val cachedPath = cacheFrame(response)
@@ -209,7 +220,7 @@ class RadarRepository @Inject constructor(
         val file = File(cacheDir, "${productCode}.$layer.png")
         if (!file.exists()) {
             FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, out)
             }
         }
     }
@@ -219,7 +230,7 @@ class RadarRepository @Inject constructor(
         val file = File(cacheDir, fileName)
         if (!file.exists()) {
             FileOutputStream(file).use { out ->
-                response.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                response.bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, out)
             }
         }
         return file.absolutePath
