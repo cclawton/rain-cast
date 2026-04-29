@@ -12,3 +12,20 @@
 *.aab
 *.ap_
 *.dex
+
+# Signing keys / secrets — NEVER commit
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+release.properties
+.env
+.env.*
+
+# Local agent / IDE state
+.claude/
+.claude-flow/

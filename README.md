@@ -1,5 +1,14 @@
 # Rain Cast
 
+> ⚠️ **Personal hobby project. Provided AS IS, no warranty.** Not a weather
+> service — **do not** rely on it for any decision where a wrong forecast
+> matters (aviation, marine, agriculture, fire, flood, emergency response,
+> outdoor work safety, or any operational/commercial decision making). For
+> authoritative Australian weather data, consult the
+> [Bureau of Meteorology](http://www.bom.gov.au) and your local emergency
+> services. See [DISCLAIMER.md](./DISCLAIMER.md) for the full terms — by using,
+> modifying, or installing this software you accept them.
+
 An Android app that predicts rainfall at your location using Bureau of Meteorology radar data. Built for Australia.
 
 ## Features
