@@ -40,10 +40,12 @@ possibility of such damages.
 
 ## Third-Party Data Sources
 
-This project uses third-party services such as RainViewer for radar imagery.
-Their availability, accuracy, terms of service, and licensing are independent
-of this project. The author makes no representations about their behaviour,
-and you are responsible for complying with their terms when you use this code.
+This project fetches radar imagery directly from the **Australian Bureau of
+Meteorology** (`reg.bom.gov.au`). The Bureau's data, availability, terms of
+service, and licensing are independent of this project. The author makes no
+representations about their behaviour, and you are responsible for complying
+with their terms when you use this code, including any rate limits, attribution
+requirements, or restrictions on use.
 
 ## Permissions & Privacy
 
