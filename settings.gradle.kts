@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "RainApp"
 include(":app")
+include(":nowcast")

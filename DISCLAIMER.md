@@ -24,7 +24,7 @@ operational or commercial decision making.
 Rain predictions are produced by extrapolating publicly available radar
 imagery. Predictions can be wrong. Radar feeds can be delayed, incomplete,
 incorrect, or unavailable. The app may misinterpret data, miss storms entirely,
-or generate false alerts. Background alerts may fail to fire.
+or show rain that never arrives.
 
 For authoritative Australian weather information, consult the **Australian
 Bureau of Meteorology** at <http://www.bom.gov.au> and your local emergency
@@ -41,7 +41,8 @@ possibility of such damages.
 ## Third-Party Data Sources
 
 This project fetches radar imagery directly from the **Australian Bureau of
-Meteorology** (`reg.bom.gov.au`). The Bureau's data, availability, terms of
+Meteorology** (`ftp.bom.gov.au`, with `reg.bom.gov.au` as fallback), and place
+searches go to **Open-Meteo**. The Bureau's data, availability, terms of
 service, and licensing are independent of this project. The author makes no
 representations about their behaviour, and you are responsible for complying
 with their terms when you use this code, including any rate limits, attribution
@@ -49,8 +50,8 @@ requirements, or restrictions on use.
 
 ## Permissions & Privacy
 
-Rain Cast requests location, background-location, and notification permissions
-in order to function. Review the source code and the AndroidManifest before
+Rain Cast requests internet and location permissions. Location is used only
+while the app is open. Review the source code and the AndroidManifest before
 installing if you want to verify what is requested and why. The author makes
 no warranty about the privacy or security behaviour of any build other than
 one you compile and inspect yourself.

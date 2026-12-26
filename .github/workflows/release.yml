@@ -45,7 +45,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > ${{ runner.temp }}/release.jks
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew :nowcast:test
 
       - name: Build debug APK
         run: ./gradlew assembleDebug

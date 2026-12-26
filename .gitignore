@@ -29,3 +29,7 @@ release.properties
 # Local agent / IDE state
 .claude/
 .claude-flow/
+
+# Module build output and saved BoM frames
+/nowcast/build
+/frames
