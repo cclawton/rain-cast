@@ -40,6 +40,13 @@ its inferred direction of travel. Australia only, sideloaded, GrapheneOS friendl
 6. **Display**: bar height is intensity (log scale), opacity is chance. "Developing" is flagged
    when nearby wet area changes by more than 1.6x (or halves) over 20 minutes.
 
+**Loading** (`MainViewModel.refresh`): first forecast from frames saved on the device and the
+last known location, then ask BoM for newer ones. Frames are cached on disk and decoded ones
+kept in memory; missing files download over up to 4 FTP connections. Refresh happens on
+resume, every 5 minutes, and on pull-down. On the emulator (Sydney 128 km), a forecast
+appeared about 3 s after an empty-cache start before these changes and 1.4 s after; with
+saved frames, about 0.35 s. Not timed on a phone.
+
 Forecast logic is pure Kotlin in `nowcast/`, so it runs and tests on a desktop JVM.
 
 ## Measured accuracy

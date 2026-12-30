@@ -23,21 +23,28 @@ class DeviceLocation(private val context: Context) {
         Manifest.permission.ACCESS_COARSE_LOCATION,
     ).any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
 
+    /** The most recent fix the device already holds, if it is no older than [maxAgeMs]. */
+    @SuppressLint("MissingPermission")
+    fun lastKnown(maxAgeMs: Long): Location? {
+        if (!hasPermission()) return null
+        return manager.getProviders(true)
+            .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
+            ?.takeIf { System.currentTimeMillis() - it.time < maxAgeMs }
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun current(): Location? {
         if (!hasPermission()) return null
         val providers = manager.getProviders(true)
         val preferred = listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
             .filter { it in providers }
-        val last = providers
-            .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
-            .maxByOrNull { it.time }
-        if (last != null && System.currentTimeMillis() - last.time < 2 * 60_000) return last
+        lastKnown(2 * 60_000)?.let { return it }
         for (provider in preferred) {
             val fresh = withTimeoutOrNull(10_000) { request(provider) }
             if (fresh != null) return fresh
         }
-        return last
+        return lastKnown(Long.MAX_VALUE)
     }
 
     @SuppressLint("MissingPermission")

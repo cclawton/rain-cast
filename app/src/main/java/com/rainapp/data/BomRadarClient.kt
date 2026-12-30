@@ -19,12 +19,17 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentLinkedQueue
 
 private const val FTP_HOST = "ftp.bom.gov.au"
 private const val FTP_DIR = "/anon/gen/radar"
 private const val WEB = "https://reg.bom.gov.au"
 private const val FRAMES_WANTED = 14
 private const val TIMEOUT_MS = 15_000
+private const val CONNECT_TIMEOUT_MS = 6_000
+private const val FTP_CONNECTIONS = 4
+/** Enough decoded frames for the current radar plus a few from the last one looked at. */
+private const val FRAMES_IN_MEMORY = 20
 
 class RadarImage(val frame: Frame, val bitmap: Bitmap)
 
@@ -40,6 +45,29 @@ class RadarLayers(val background: Bitmap?, val locations: Bitmap?)
  */
 class BomRadarClient(context: Context) {
     private val cache = File(context.cacheDir, "radar").apply { mkdirs() }
+
+    /** Decoded frames by file name, so a refresh only decodes what is new. */
+    private val decoded = object : LinkedHashMap<String, RadarImage>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, RadarImage>) = size > FRAMES_IN_MEMORY
+    }
+
+    /** Frames already on this device, oldest first, without touching the network. */
+    suspend fun savedFrames(radar: Radar, rangeKm: Int): List<RadarImage> = withContext(Dispatchers.IO) {
+        val code = radar.productCode(rangeKm)
+        FrameName.findAll(cache.list().orEmpty().joinToString("\n"), code)
+            .takeLast(FRAMES_WANTED)
+            .mapNotNull { name -> runCatching { image(name) { error("Not saved") } }.getOrNull() }
+    }
+
+    /** Map layers already on this device. */
+    suspend fun savedLayers(radar: Radar, rangeKm: Int): RadarLayers = withContext(Dispatchers.IO) {
+        val (background, locations) = listOf("background", "locations").map { layer ->
+            runCatching {
+                decode(File(cache, "${radar.productCode(rangeKm)}.$layer.png").readBytes())
+            }.getOrNull()
+        }
+        RadarLayers(background, locations)
+    }
 
     /** Recent frames, oldest first. */
     suspend fun frames(radar: Radar, rangeKm: Int): List<RadarImage> = withContext(Dispatchers.IO) {
@@ -62,9 +90,45 @@ class BomRadarClient(context: Context) {
         RadarLayers(background, locations)
     }
 
-    private fun fromFtp(code: String): List<RadarImage> {
+    private suspend fun fromFtp(code: String): List<RadarImage> = coroutineScope {
+        val ftp = connect()
+        try {
+            val listing = ftp.listNames("$FTP_DIR/$code.T.*") ?: return@coroutineScope emptyList()
+            val names = FrameName.findAll(listing.joinToString("\n"), code).takeLast(FRAMES_WANTED)
+
+            // A first load fetches every frame, so share them between a few connections.
+            val missing = ConcurrentLinkedQueue(names.filter { !File(cache, it.fileName).exists() })
+            val helpers = (minOf(FTP_CONNECTIONS, missing.size) - 1).coerceAtLeast(0)
+            val extra = List(helpers) {
+                async(Dispatchers.IO) {
+                    // Best effort: whatever a helper misses is fetched below.
+                    runCatching {
+                        val helper = connect()
+                        try {
+                            while (true) {
+                                val name = missing.poll() ?: break
+                                runCatching { image(name) { retrieve(helper, name) } }
+                            }
+                        } finally {
+                            runCatching { helper.disconnect() }
+                        }
+                    }
+                }
+            }
+            while (true) {
+                val name = missing.poll() ?: break
+                runCatching { image(name) { retrieve(ftp, name) } }
+            }
+            extra.awaitAll()
+            names.mapNotNull { name -> runCatching { image(name) { retrieve(ftp, name) } }.getOrNull() }
+        } finally {
+            runCatching { ftp.disconnect() }
+        }
+    }
+
+    private fun connect(): FTPClient {
         val ftp = FTPClient()
-        ftp.connectTimeout = TIMEOUT_MS
+        ftp.connectTimeout = CONNECT_TIMEOUT_MS
         ftp.defaultTimeout = TIMEOUT_MS
         try {
             ftp.connect(FTP_HOST)
@@ -73,42 +137,38 @@ class BomRadarClient(context: Context) {
             if (!ftp.login("anonymous", "guest")) throw IOException("BoM FTP refused the login")
             ftp.enterLocalPassiveMode()
             ftp.setFileType(FTP.BINARY_FILE_TYPE)
-            val listing = ftp.listNames("$FTP_DIR/$code.T.*") ?: return emptyList()
-            return FrameName.findAll(listing.joinToString("\n"), code)
-                .takeLast(FRAMES_WANTED)
-                .mapNotNull { name ->
-                    runCatching {
-                        image(name, cached(name.fileName) {
-                            val out = ByteArrayOutputStream()
-                            if (!ftp.retrieveFile("$FTP_DIR/${name.fileName}", out)) {
-                                throw IOException("Missing ${name.fileName}")
-                            }
-                            out.toByteArray()
-                        })
-                    }.getOrNull()
-                }
-        } finally {
+        } catch (e: Exception) {
             runCatching { ftp.disconnect() }
+            throw e
         }
+        return ftp
     }
 
-    private fun fromWeb(code: String): List<RadarImage> {
+    private fun retrieve(ftp: FTPClient, name: FrameName): ByteArray {
+        val out = ByteArrayOutputStream()
+        if (!ftp.retrieveFile("$FTP_DIR/${name.fileName}", out)) throw IOException("Missing ${name.fileName}")
+        return out.toByteArray()
+    }
+
+    private suspend fun fromWeb(code: String): List<RadarImage> = coroutineScope {
         val page = String(get("$WEB/products/$code.loop.shtml"))
-        return FrameName.findAll(page, code).mapNotNull { name ->
-            runCatching {
-                image(name, cached(name.fileName) { get("$WEB/radar/${name.fileName}") })
-            }.getOrNull()
-        }
+        FrameName.findAll(page, code).map { name ->
+            async(Dispatchers.IO) {
+                runCatching { image(name) { get("$WEB/radar/${name.fileName}") } }.getOrNull()
+            }
+        }.awaitAll().filterNotNull()
     }
 
-    private fun image(name: FrameName, bytes: ByteArray): RadarImage {
-        val bitmap = decode(bytes)
+    private fun image(name: FrameName, download: () -> ByteArray): RadarImage {
+        synchronized(decoded) { decoded[name.fileName] }?.let { return it }
+        val bitmap = decode(cached(name.fileName, download))
         if (bitmap.width != RainGrid.SIZE || bitmap.height != RainGrid.SIZE) {
             throw IOException("Unexpected image size in ${name.fileName}")
         }
         val pixels = IntArray(RainGrid.SIZE * RainGrid.SIZE)
         bitmap.getPixels(pixels, 0, RainGrid.SIZE, 0, 0, RainGrid.SIZE, RainGrid.SIZE)
         return RadarImage(Frame(name.epochSeconds, RainGrid.fromArgb(pixels)), bitmap)
+            .also { synchronized(decoded) { decoded[name.fileName] = it } }
     }
 
     private fun decode(bytes: ByteArray): Bitmap =
@@ -119,6 +179,7 @@ class BomRadarClient(context: Context) {
         if (file.exists()) return file.readBytes()
         val bytes = download()
         decode(bytes) // never keep a truncated or error response
+        cache.mkdirs() // Android can clear the cache while the app is running
         // A cancelled refresh may still be running, so publish the file in one step.
         val partial = File.createTempFile(name, ".part", cache)
         partial.writeBytes(bytes)

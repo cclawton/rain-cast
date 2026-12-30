@@ -1,5 +1,6 @@
 package com.rainapp.nowcast
 
+import java.util.stream.IntStream
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -98,9 +99,17 @@ object MotionEstimator {
         val score = DoubleArray(side * side)
         var weights = 0.0
 
-        for (p in pairs) {
-            val reach = ceil(max * step * p.minutes).toInt() + 1
-            val surface = correlate(p.a, p.b, window, reach)
+        // Matching is most of the work and each pair is independent. Adding them up stays in
+        // order below, so the answer does not depend on which finishes first.
+        fun reachOf(p: Pair) = ceil(max * step * p.minutes).toInt() + 1
+        val surfaces = arrayOfNulls<DoubleArray>(pairs.size)
+        IntStream.range(0, pairs.size).parallel().forEach {
+            surfaces[it] = correlate(pairs[it].a, pairs[it].b, window, reachOf(pairs[it]))
+        }
+
+        for ((n, p) in pairs.withIndex()) {
+            val reach = reachOf(p)
+            val surface = surfaces[n]!!
             val w = 2 * reach + 1
             for (j in 0 until side) for (i in 0 until side) {
                 val dx = (i - max) * step * p.minutes + reach
